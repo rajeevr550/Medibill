@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -40,17 +41,19 @@ import androidx.compose.ui.unit.dp
 import com.example.data.BillFormatters
 import com.example.data.ExtractedMedicineDraft
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfImportFeedbackOverlays(
     state: PdfImportState,
     onRetryPickPdf: () -> Unit,
+    onRetryCamera: () -> Unit,
     onDismiss: () -> Unit
 ) {
     when (state) {
         PdfImportState.Idle -> Unit
 
-        PdfImportState.Importing -> {
+        is PdfImportState.Importing -> {
+            val isCamera = state.source == ImportSource.CAMERA
             AlertDialog(
                 onDismissRequest = {},
                 icon = {
@@ -59,7 +62,7 @@ fun PdfImportFeedbackOverlays(
                         strokeWidth = 3.dp
                     )
                 },
-                title = { Text("Reading PDF…") },
+                title = { Text(if (isCamera) "Scanning Photo…" else "Reading PDF…") },
                 text = {
                     Text(
                         "Extracting medicine names, HSN, EXP, MFG, price & stock and adding them to your catalog automatically."
@@ -70,26 +73,27 @@ fun PdfImportFeedbackOverlays(
         }
 
         is PdfImportState.Error -> {
+            val isCamera = state.source == ImportSource.CAMERA
             AlertDialog(
                 onDismissRequest = onDismiss,
                 icon = {
                     Icon(
-                        imageVector = Icons.Rounded.PictureAsPdf,
+                        imageVector = if (isCamera) Icons.Rounded.PhotoCamera else Icons.Rounded.PictureAsPdf,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.error
                     )
                 },
-                title = { Text("Couldn't import PDF") },
+                title = { Text(if (isCamera) "Couldn't scan photo" else "Couldn't import PDF") },
                 text = { Text(state.message) },
                 confirmButton = {
                     Button(
                         onClick = {
                             onDismiss()
-                            onRetryPickPdf()
+                            if (isCamera) onRetryCamera() else onRetryPickPdf()
                         },
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Text("Try another PDF")
+                        Text(if (isCamera) "Retake photo" else "Try another PDF")
                     }
                 },
                 dismissButton = {
@@ -132,7 +136,7 @@ fun PdfImportFeedbackOverlays(
                                 style = MaterialTheme.typography.headlineSmall
                             )
                             Text(
-                                text = "Saved to your catalog with HSN, EXP & MFG.",
+                                text = "Saved from ${state.source.label} with HSN, EXP & MFG.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -204,7 +208,7 @@ private fun ImportedMedicineRowCard(item: ExtractedMedicineDraft) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                MetaChip("${item.packUnit}")
+                MetaChip(item.packUnit)
                 if (item.stockQty > 0L) MetaChip("Qty: ${item.stockQty}")
                 if (item.expiryDate.isNotBlank()) MetaChip("Exp: ${item.expiryDate}", highlighted = true)
                 if (item.hsnCode.isNotBlank()) MetaChip("HSN: ${item.hsnCode}")

@@ -28,11 +28,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class ImportSource(val label: String) {
+    PDF("PDF"),
+    CAMERA("Photo")
+}
+
 sealed interface PdfImportState {
     data object Idle : PdfImportState
-    data object Importing : PdfImportState
-    data class Imported(val items: List<ExtractedMedicineDraft>) : PdfImportState
-    data class Error(val message: String) : PdfImportState
+    data class Importing(val source: ImportSource) : PdfImportState
+    data class Imported(val source: ImportSource, val items: List<ExtractedMedicineDraft>) : PdfImportState
+    data class Error(val source: ImportSource, val message: String) : PdfImportState
 }
 
 data class CartState(
@@ -248,27 +253,45 @@ class MedBillViewModel(
     fun importMedicinesFromPdf(uri: Uri) {
         val extractor = pdfExtractor
         if (extractor == null) {
-            _pdfImportState.value = PdfImportState.Error("PDF reader is not initialized.")
+            _pdfImportState.value = PdfImportState.Error(ImportSource.PDF, "PDF reader is not initialized.")
             return
         }
+        runAutoImport(ImportSource.PDF) { extractor.extractFromPdf(uri) }
+    }
+
+    fun importMedicinesFromImage(uri: Uri) {
+        val extractor = pdfExtractor
+        if (extractor == null) {
+            _pdfImportState.value = PdfImportState.Error(ImportSource.CAMERA, "Photo scanner is not initialized.")
+            return
+        }
+        runAutoImport(ImportSource.CAMERA) { extractor.extractFromImage(uri) }
+    }
+
+    private fun runAutoImport(
+        source: ImportSource,
+        extractBlock: suspend () -> Result<List<ExtractedMedicineDraft>>
+    ) {
         if (_pdfImportState.value is PdfImportState.Importing) return
 
         viewModelScope.launch {
-            _pdfImportState.value = PdfImportState.Importing
-            val extractResult = extractor.extractFromPdf(uri)
+            _pdfImportState.value = PdfImportState.Importing(source)
+            val extractResult = extractBlock()
             extractResult.onSuccess { extractedItems ->
                 val saveResult = repository.addMedicinesBatch(extractedItems)
                 saveResult.onSuccess { savedCount ->
-                    _pdfImportState.value = PdfImportState.Imported(extractedItems)
-                    _messages.tryEmit("Added $savedCount medicine(s) from PDF.")
+                    _pdfImportState.value = PdfImportState.Imported(source, extractedItems)
+                    _messages.tryEmit("Added $savedCount medicine(s) from ${source.label}.")
                 }.onFailure { error ->
                     _pdfImportState.value = PdfImportState.Error(
-                        error.localizedMessage ?: "Extracted medicines, but couldn't save to database."
+                        source = source,
+                        message = error.localizedMessage ?: "Extracted medicines, but couldn't save to database."
                     )
                 }
             }.onFailure { error ->
                 _pdfImportState.value = PdfImportState.Error(
-                    error.localizedMessage ?: "Couldn't read medicines from this PDF."
+                    source = source,
+                    message = error.localizedMessage ?: "Couldn't read medicines from this ${source.label}."
                 )
             }
         }

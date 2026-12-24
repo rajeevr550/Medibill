@@ -331,6 +331,7 @@ private fun MedBillHome(
                                 medicinesState = medicinesState,
                                 pdfImportState = pdfImportState,
                                 onImportPdf = viewModel::importMedicinesFromPdf,
+                                onImportImage = viewModel::importMedicinesFromImage,
                                 onDismissPdfImport = viewModel::dismissPdfImportState,
                                 onSaveMedicine = viewModel::saveMedicine,
                                 onDeleteMedicine = viewModel::deleteMedicine
