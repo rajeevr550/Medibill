@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,7 +37,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +64,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
+import kotlinx.coroutines.Job
 
 @Composable
 fun AuthScreen(
@@ -71,9 +76,11 @@ fun AuthScreen(
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var autoSignInJob by remember { mutableStateOf<Job?>(null) }
+    var interactiveSignInJob by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(Unit) {
-        attemptAutoSignIn(
+        autoSignInJob = attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
             onAuthSuccess = onAuthSuccess,
@@ -82,7 +89,14 @@ fun AuthScreen(
         )
     }
 
-    Box(
+    DisposableEffect(Unit) {
+        onDispose {
+            autoSignInJob?.cancel()
+            interactiveSignInJob?.cancel()
+        }
+    }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(
@@ -96,15 +110,18 @@ fun AuthScreen(
             )
             .statusBarsPadding()
             .navigationBarsPadding(),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.TopCenter
     ) {
+        val viewportHeight = maxHeight
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 460.dp)
                 .verticalScroll(rememberScrollState())
+                .heightIn(min = viewportHeight)
                 .padding(horizontal = 24.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
             // Brand Pill
             Surface(
@@ -157,7 +174,7 @@ fun AuthScreen(
                 )
             }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(24.dp))
 
             Text(
                 text = "Simple medicine\nbilling, in seconds.",
@@ -166,7 +183,7 @@ fun AuthScreen(
                 textAlign = TextAlign.Center
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
 
             Text(
                 text = stringResource(R.string.tagline),
@@ -175,7 +192,7 @@ fun AuthScreen(
                 textAlign = TextAlign.Center
             )
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
 
             // Three concise highlight chips
             Surface(
@@ -207,7 +224,7 @@ fun AuthScreen(
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
 
             AnimatedVisibility(
                 visible = errorMessage != null,
@@ -235,9 +252,12 @@ fun AuthScreen(
 
             Button(
                 onClick = {
+                    autoSignInJob?.cancel()
+                    autoSignInJob = null
+                    interactiveSignInJob?.cancel()
                     errorMessage = null
                     isLoading = true
-                    onGoogleSignInClicked(
+                    interactiveSignInJob = onGoogleSignInClicked(
                         context = context,
                         credentialManager = credentialManager,
                         onAuthSuccess = {
@@ -251,6 +271,7 @@ fun AuthScreen(
                         scope = scope,
                         onAuthCancelled = {
                             isLoading = false
+                            errorMessage = "Sign-in was cancelled. Tap above to try again."
                         }
                     )
                 },
@@ -287,7 +308,23 @@ fun AuthScreen(
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            AnimatedVisibility(visible = isLoading) {
+                TextButton(
+                    onClick = {
+                        interactiveSignInJob?.cancel()
+                        interactiveSignInJob = null
+                        isLoading = false
+                        errorMessage = null
+                    },
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .height(48.dp)
+                ) {
+                    Text("Cancel", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
 
             Text(
                 text = stringResource(R.string.sign_in_hint),
