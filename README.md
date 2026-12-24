@@ -6,9 +6,9 @@ Ek dam simple medicines billing Android app — jaldi bill banayein, medicine ra
 
 GitHub par push karne ke baad GitHub Actions automatically APK build karke **Latest Release** me upload kar deta hai.
 
-> **Direct Download Link** (replace `YOUR_USERNAME` aur `YOUR_REPO` apne GitHub repository name se):
+> **Direct Download Link:**
 >
-> **[Download MedBill-debug.apk](https://github.com/YOUR_USERNAME/YOUR_REPO/releases/latest/download/MedBill-debug.apk)**
+> **[Download MedBill-debug.apk](https://github.com/rajeevr550/Medibill/releases/latest/download/MedBill-debug.apk)**
 
 Ya phir repository ke **Releases → Latest** section se `MedBill-debug.apk` download kar sakte hain.
 
@@ -21,6 +21,13 @@ Ya phir repository ke **Releases → Latest** section se `MedBill-debug.apk` dow
 - **History:** Aaj ki total sales aur saare saved bills dekhein, bill # ya customer name se search karein, payment mode filter/update karein aur clean text receipt share karein.
 - **Shop Details:** Apna medical store name, phone aur address set karein — wahi har shared receipt par dikhta hai.
 - **Cloud Sync:** Google Sign-In ke saath aapka saara data private cloud (Firebase Firestore) me safely saved rehta hai.
+
+## GitHub Actions Setup (2 Secrets)
+
+GitHub repo ke **Settings → Secrets and variables → Actions → New repository secret** me ye add karein:
+
+1. **`GOOGLE_SERVICES_JSON`** *(Zaroori)* — AI Studio ke file explorer se `app/google-services.json` file ka pura JSON content copy karke paste karein. Iske bina build `default_web_client_id` error se fail hoga.
+2. **`DEBUG_KEYSTORE_BASE64`** *(Update ke liye)* — Apne `debug.keystore` ka base64 text add karein taaki GitHub Actions se bani APK bina uninstall kiye purane installed app ke upar update ho sake.
 
 ## Purane Installed App ko Update kaise karein (No Uninstall)
 
