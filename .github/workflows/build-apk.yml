@@ -33,7 +33,7 @@ jobs:
             echo "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
             echo "Using DEBUG_KEYSTORE_BASE64 secret so APK matches the installed app signature."
           elif [ ! -f debug.keystore ]; then
-            echo "WARNING: DEBUG_KEYSTORE_BASE64 secret not set. Generating a new keystore (will NOT update an app signed with a different key)."
+            echo "WARNING: DEBUG_KEYSTORE_BASE64 secret not set. Generating a new keystore (Google Sign-In requires registering this SHA-1/SHA-256 in Firebase Console)."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -44,6 +44,8 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+          echo "=== Signing Key Fingerprints (for Firebase Google Sign-In) ==="
+          keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
 
       - name: Restore google-services.json
         env:
