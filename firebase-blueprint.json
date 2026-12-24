@@ -1,0 +1,161 @@
+{
+  "entities": {
+    "Medicine": {
+      "title": "Medicine",
+      "description": "A medicine item in the pharmacy catalog with unit pack, selling price, and optional stock count.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the medicine (1-80 characters)."
+        },
+        "packUnit": {
+          "type": "string",
+          "description": "Pack or unit label such as Strip of 10, Bottle, Tablet, Syrup."
+        },
+        "price": {
+          "type": "number",
+          "description": "Selling price per unit in INR (>= 0)."
+        },
+        "stockQty": {
+          "type": "integer",
+          "description": "Available quantity in stock (>= 0)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "name", "packUnit", "price", "stockQty", "createdAt", "updatedAt"]
+    },
+    "Bill": {
+      "title": "Bill",
+      "description": "A saved pharmacy invoice containing bounded line items, discount, payment mode, and totals.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "billNumber": {
+          "type": "string",
+          "description": "Human-readable bill number (e.g. MB-2412-481)."
+        },
+        "customerName": {
+          "type": "string",
+          "description": "Optional customer or patient name (omitted when blank)."
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list of billed medicine line items (1-50 items)."
+        },
+        "itemCount": {
+          "type": "integer",
+          "description": "Total quantity of units across all line items."
+        },
+        "subtotal": {
+          "type": "number",
+          "description": "Sum of line totals before discount."
+        },
+        "discountPercent": {
+          "type": "number",
+          "description": "Discount percentage applied (0-100)."
+        },
+        "discountAmount": {
+          "type": "number",
+          "description": "Calculated discount amount in INR."
+        },
+        "grandTotal": {
+          "type": "number",
+          "description": "Final payable amount in INR after discount."
+        },
+        "paymentMode": {
+          "type": "string",
+          "enum": ["CASH", "UPI", "CARD"],
+          "description": "Payment method used for this bill."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "billNumber",
+        "items",
+        "itemCount",
+        "subtotal",
+        "discountPercent",
+        "discountAmount",
+        "grandTotal",
+        "paymentMode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShopSettings": {
+      "title": "ShopSettings",
+      "description": "Pharmacy name and contact details printed on shared receipts.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "shopName": {
+          "type": "string",
+          "description": "Pharmacy or medical store name."
+        },
+        "shopPhone": {
+          "type": "string",
+          "description": "Optional phone number for receipt footer."
+        },
+        "shopAddress": {
+          "type": "string",
+          "description": "Optional store address for receipt header."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "shopName", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/medicines/{medicineId}": {
+      "schema": { "$ref": "#/entities/Medicine" },
+      "description": "User-scoped medicine catalog documents."
+    },
+    "/users/{userId}/bills/{billId}": {
+      "schema": { "$ref": "#/entities/Bill" },
+      "description": "User-scoped saved medicine invoices."
+    },
+    "/users/{userId}/settings/{docId}": {
+      "schema": { "$ref": "#/entities/ShopSettings" },
+      "description": "User-scoped shop settings document (docId: shop)."
+    }
+  }
+}

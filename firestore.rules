@@ -1,0 +1,131 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(value) {
+      return value is timestamp && value <= request.time;
+    }
+
+    function isValidMedicine(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.packUnit is string && data.packUnit.size() >= 1 && data.packUnit.size() <= 30 &&
+             (data.price is int || data.price is float) && data.price >= 0 && data.price <= 1000000 &&
+             data.stockQty is int && data.stockQty >= 0 && data.stockQty <= 1000000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBill(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.billNumber is string && data.billNumber.size() >= 1 && data.billNumber.size() <= 32 &&
+             (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 80)) &&
+             data.items is list && data.items.size() >= 1 && data.items.size() <= 50 && data.items[0] is map &&
+             data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 5000 &&
+             (data.subtotal is int || data.subtotal is float) && data.subtotal >= 0 && data.subtotal <= 10000000 &&
+             (data.discountPercent is int || data.discountPercent is float) && data.discountPercent >= 0 && data.discountPercent <= 100 &&
+             (data.discountAmount is int || data.discountAmount is float) && data.discountAmount >= 0 && data.discountAmount <= 10000000 &&
+             (data.grandTotal is int || data.grandTotal is float) && data.grandTotal >= 0 && data.grandTotal <= 10000000 &&
+             data.paymentMode in ['CASH', 'UPI', 'CARD'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidShopSettings(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 80 &&
+             (!('shopPhone' in data) || (data.shopPhone is string && data.shopPhone.size() <= 25)) &&
+             (!('shopAddress' in data) || (data.shopAddress is string && data.shopAddress.size() <= 160)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId}/medicines/{medicineId} {
+      allow get: if isOwner(userId) && isValidId(medicineId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(medicineId) &&
+                       incoming().keys().hasAll(['userId', 'name', 'packUnit', 'price', 'stockQty', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'packUnit', 'price', 'stockQty', 'createdAt', 'updatedAt']) &&
+                       isValidMedicine(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(medicineId) &&
+                       isValidMedicine(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'packUnit', 'price', 'stockQty', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(medicineId);
+    }
+
+    match /users/{userId}/bills/{billId} {
+      allow get: if isOwner(userId) && isValidId(billId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(billId) &&
+                       incoming().keys().hasAll(['userId', 'billNumber', 'items', 'itemCount', 'subtotal', 'discountPercent', 'discountAmount', 'grandTotal', 'paymentMode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'billNumber', 'customerName', 'items', 'itemCount', 'subtotal', 'discountPercent', 'discountAmount', 'grandTotal', 'paymentMode', 'createdAt', 'updatedAt']) &&
+                       isValidBill(incoming(), userId);
+
+      // Bills are immutable invoices except for optional customer name or payment mode corrections
+      allow update: if isOwner(userId) &&
+                       isValidId(billId) &&
+                       isValidBill(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().billNumber == existing().billNumber &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'paymentMode', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(billId);
+    }
+
+    match /users/{userId}/settings/{docId} {
+      allow get: if isOwner(userId) && docId == 'shop';
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       docId == 'shop' &&
+                       incoming().keys().hasAll(['userId', 'shopName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'shopName', 'shopPhone', 'shopAddress', 'createdAt', 'updatedAt']) &&
+                       isValidShopSettings(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       docId == 'shop' &&
+                       isValidShopSettings(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'shopPhone', 'shopAddress', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && docId == 'shop';
+    }
+  }
+}

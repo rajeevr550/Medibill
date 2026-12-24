@@ -1,0 +1,6 @@
+{
+  "name": "MedBill",
+  "description": "A simple medicines billing app to create quick pharmacy bills, manage medicine prices, and track saved invoices.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">MedBill</string>
+    <string name="tagline">Simple pharmacy billing, synced safely to your account.</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_in_hint">Your medicines, prices, and saved bills stay private to your Google account.</string>
+    <string name="nav_bill">Bill</string>
+    <string name="nav_medicines">Medicines</string>
+    <string name="nav_history">History</string>
+    <string name="search_medicines">Search medicine…</string>
+    <string name="search_bills">Search bill # or customer…</string>
+    <string name="quick_item">Quick item</string>
+    <string name="add_medicine">Add medicine</string>
+    <string name="edit_medicine">Edit medicine</string>
+    <string name="save_bill">Save Bill</string>
+    <string name="share_bill">Share Bill</string>
+    <string name="new_bill">New Bill</string>
+    <string name="shop_settings">Shop Details</string>
+    <string name="sign_out">Sign out</string>
+    <string name="walk_in_customer">Walk-in Customer</string>
+    <string name="default_shop_name">My Medical Store</string>
+    <string name="cd_app_logo">MedBill pharmacy illustration</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_decrease_qty">Decrease quantity</string>
+    <string name="cd_increase_qty">Increase quantity</string>
+    <string name="cd_delete">Delete</string>
+    <string name="cd_edit">Edit</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_settings">Shop settings</string>
+    <string name="cd_clear_cart">Clear bill</string>
+</resources>
