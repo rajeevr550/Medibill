@@ -25,6 +25,18 @@
           "type": "integer",
           "description": "Available quantity in stock (>= 0)."
         },
+        "hsnCode": {
+          "type": "string",
+          "description": "Optional HSN tax code (<= 20 chars)."
+        },
+        "expiryDate": {
+          "type": "string",
+          "description": "Optional medicine expiry date e.g. 08/2027 (<= 20 chars)."
+        },
+        "mfg": {
+          "type": "string",
+          "description": "Optional manufacturer / brand name (<= 80 chars)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -57,7 +69,7 @@
         },
         "items": {
           "type": "array",
-          "description": "Bounded list of billed medicine line items (1-50 items)."
+          "description": "Bounded list of billed medicine line items (1-50 items), each optionally including expiryDate."
         },
         "itemCount": {
           "type": "integer",

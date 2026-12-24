@@ -255,8 +255,9 @@ fun ReceiptSummaryCard(
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
+                            val expText = if (item.expiryDate.isNotBlank()) "  •  Exp: ${item.expiryDate}" else ""
                             Text(
-                                text = "${item.quantity} × ${BillFormatters.formatInr(item.unitPrice)}  •  ${item.packUnit}",
+                                text = "${item.quantity} × ${BillFormatters.formatInr(item.unitPrice)}  •  ${item.packUnit}$expText",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

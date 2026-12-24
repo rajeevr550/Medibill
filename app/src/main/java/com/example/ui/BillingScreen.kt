@@ -85,7 +85,7 @@ fun BillingScreen(
     shopSettings: ShopSettings,
     lastSavedBill: Bill?,
     onAddMedicine: (Medicine) -> Unit,
-    onAddQuickItem: (name: String, packUnit: String, price: Double, qty: Int) -> Unit,
+    onAddQuickItem: (name: String, packUnit: String, price: Double, qty: Int, expiryDate: String) -> Unit,
     onUpdateQty: (itemKey: String, delta: Int) -> Unit,
     onRemoveItem: (itemKey: String) -> Unit,
     onUpdateCustomer: (String) -> Unit,
@@ -203,7 +203,10 @@ fun BillingScreen(
                         val q = searchQuery.trim().lowercase()
                         if (q.isEmpty()) allMeds
                         else allMeds.filter {
-                            it.name.lowercase().contains(q) || it.packUnit.lowercase().contains(q)
+                            it.name.lowercase().contains(q) ||
+                                it.packUnit.lowercase().contains(q) ||
+                                it.hsnCode.lowercase().contains(q) ||
+                                it.mfg.lowercase().contains(q)
                         }
                     }
 
@@ -378,8 +381,8 @@ fun BillingScreen(
     if (showQuickItemSheet) {
         QuickItemBottomSheet(
             initialName = searchQuery.trim(),
-            onAdd = { name, pack, price, qty ->
-                onAddQuickItem(name, pack, price, qty)
+            onAdd = { name, pack, price, qty, expiryDate ->
+                onAddQuickItem(name, pack, price, qty, expiryDate)
                 searchQuery = ""
                 showQuickItemSheet = false
             },
@@ -475,6 +478,19 @@ private fun BillingMedicineCard(
                             )
                         }
                     }
+                    if (medicine.expiryDate.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "Exp: ${medicine.expiryDate}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -544,8 +560,9 @@ private fun QuickCartItemCard(
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+                val expSuffix = if (item.expiryDate.isNotBlank()) " • Exp: ${item.expiryDate}" else ""
                 Text(
-                    text = "${item.packUnit} • ${BillFormatters.formatInr(item.unitPrice)} each",
+                    text = "${item.packUnit} • ${BillFormatters.formatInr(item.unitPrice)} each$expSuffix",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -563,13 +580,14 @@ private fun QuickCartItemCard(
 @Composable
 private fun QuickItemBottomSheet(
     initialName: String,
-    onAdd: (name: String, packUnit: String, price: Double, qty: Int) -> Unit,
+    onAdd: (name: String, packUnit: String, price: Double, qty: Int, expiryDate: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var name by remember { mutableStateOf(initialName) }
     var packUnit by remember { mutableStateOf("Strip of 10") }
     var priceText by remember { mutableStateOf("") }
+    var expiryDate by remember { mutableStateOf("") }
     var qty by remember { mutableStateOf(1) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -643,6 +661,14 @@ private fun QuickItemBottomSheet(
                     )
                 }
             }
+            OutlinedTextField(
+                value = expiryDate,
+                onValueChange = { if (it.length <= 20) expiryDate = it },
+                label = { Text("Expiry / EXP (optional)") },
+                placeholder = { Text("e.g. 08/2027") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
             error?.let {
                 Text(
                     text = it,
@@ -657,7 +683,7 @@ private fun QuickItemBottomSheet(
                     when {
                         name.isBlank() -> error = "Please enter medicine name."
                         price == null || price < 0.0 -> error = "Please enter a valid price."
-                        else -> onAdd(name, packUnit, price, qty)
+                        else -> onAdd(name, packUnit, price, qty, expiryDate)
                     }
                 },
                 shape = RoundedCornerShape(14.dp),
@@ -742,8 +768,9 @@ private fun CheckoutBottomSheet(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val expNote = if (item.expiryDate.isNotBlank()) " • Exp: ${item.expiryDate}" else ""
                                 Text(
-                                    text = "${BillFormatters.formatInr(item.unitPrice)} × ${item.quantity} = ${BillFormatters.formatInr(item.lineTotal)}",
+                                    text = "${BillFormatters.formatInr(item.unitPrice)} × ${item.quantity} = ${BillFormatters.formatInr(item.lineTotal)}$expNote",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

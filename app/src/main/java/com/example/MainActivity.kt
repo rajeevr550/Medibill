@@ -63,8 +63,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.auth.configureAppCheck
 import com.example.auth.signOut
 import com.example.data.MedBillRepository
+import com.example.data.PdfMedicineExtractor
 import com.example.ui.AuthScreen
 import com.example.ui.BillingScreen
 import com.example.ui.HistoryScreen
@@ -90,6 +92,7 @@ private enum class AppTab(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             MedBillTheme {
@@ -143,7 +146,11 @@ private fun MedBillHome(
         key = userId,
         factory = viewModelFactory {
             initializer {
-                MedBillViewModel(MedBillRepository(context.applicationContext))
+                val appContext = context.applicationContext
+                MedBillViewModel(
+                    repository = MedBillRepository(appContext),
+                    pdfExtractor = PdfMedicineExtractor(appContext)
+                )
             }
         }
     )
@@ -153,6 +160,7 @@ private fun MedBillHome(
     val shopSettings by viewModel.shopSettingsState.collectAsStateWithLifecycle()
     val cart by viewModel.cart.collectAsStateWithLifecycle()
     val lastSavedBill by viewModel.lastSavedBill.collectAsStateWithLifecycle()
+    val pdfImportState by viewModel.pdfImportState.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(AppTab.BILL) }
     var showShopSettings by remember { mutableStateOf(false) }
@@ -321,6 +329,9 @@ private fun MedBillHome(
 
                             AppTab.MEDICINES -> MedicinesScreen(
                                 medicinesState = medicinesState,
+                                pdfImportState = pdfImportState,
+                                onImportPdf = viewModel::importMedicinesFromPdf,
+                                onDismissPdfImport = viewModel::dismissPdfImportState,
                                 onSaveMedicine = viewModel::saveMedicine,
                                 onDeleteMedicine = viewModel::deleteMedicine
                             )

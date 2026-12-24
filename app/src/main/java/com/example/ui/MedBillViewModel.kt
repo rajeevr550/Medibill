@@ -1,12 +1,15 @@
 package com.example.ui
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.Bill
 import com.example.data.CartItem
+import com.example.data.ExtractedMedicineDraft
 import com.example.data.MedBillRepository
 import com.example.data.Medicine
 import com.example.data.PaymentMode
+import com.example.data.PdfMedicineExtractor
 import com.example.data.ShopSettings
 import com.example.data.UiState
 import com.example.data.roundMoney
@@ -25,6 +28,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+sealed interface PdfImportState {
+    data object Idle : PdfImportState
+    data object Importing : PdfImportState
+    data class Imported(val items: List<ExtractedMedicineDraft>) : PdfImportState
+    data class Error(val message: String) : PdfImportState
+}
+
 data class CartState(
     val items: List<CartItem> = emptyList(),
     val customerName: String = "",
@@ -39,7 +49,8 @@ data class CartState(
 }
 
 class MedBillViewModel(
-    private val repository: MedBillRepository
+    private val repository: MedBillRepository,
+    private val pdfExtractor: PdfMedicineExtractor? = null
 ) : ViewModel() {
 
     val medicinesState: StateFlow<UiState<List<Medicine>>> = repository.observeMedicines()
@@ -94,6 +105,9 @@ class MedBillViewModel(
     private val _lastSavedBill = MutableStateFlow<Bill?>(null)
     val lastSavedBill: StateFlow<Bill?> = _lastSavedBill.asStateFlow()
 
+    private val _pdfImportState = MutableStateFlow<PdfImportState>(PdfImportState.Idle)
+    val pdfImportState: StateFlow<PdfImportState> = _pdfImportState.asStateFlow()
+
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
@@ -119,14 +133,21 @@ class MedBillViewModel(
                     packUnit = medicine.packUnit,
                     unitPrice = medicine.price,
                     quantity = 1,
-                    maxStock = if (medicine.stockQty > 0L) medicine.stockQty else null
+                    maxStock = if (medicine.stockQty > 0L) medicine.stockQty else null,
+                    expiryDate = medicine.expiryDate
                 )
             }
             current.copy(items = nextItems)
         }
     }
 
-    fun addQuickItemToCart(name: String, packUnit: String, price: Double, qty: Int) {
+    fun addQuickItemToCart(
+        name: String,
+        packUnit: String,
+        price: Double,
+        qty: Int,
+        expiryDate: String = ""
+    ) {
         val cleanName = name.trim()
         if (cleanName.isEmpty()) {
             _messages.tryEmit("Enter medicine name.")
@@ -148,7 +169,8 @@ class MedBillViewModel(
                     medicineName = cleanName.take(80),
                     packUnit = packUnit.trim().ifBlank { "Unit" }.take(30),
                     unitPrice = roundMoney(price),
-                    quantity = qty.coerceIn(1, 999)
+                    quantity = qty.coerceIn(1, 999),
+                    expiryDate = expiryDate.trim().take(20)
                 )
             )
         }
@@ -223,20 +245,58 @@ class MedBillViewModel(
         }
     }
 
+    fun importMedicinesFromPdf(uri: Uri) {
+        val extractor = pdfExtractor
+        if (extractor == null) {
+            _pdfImportState.value = PdfImportState.Error("PDF reader is not initialized.")
+            return
+        }
+        if (_pdfImportState.value is PdfImportState.Importing) return
+
+        viewModelScope.launch {
+            _pdfImportState.value = PdfImportState.Importing
+            val extractResult = extractor.extractFromPdf(uri)
+            extractResult.onSuccess { extractedItems ->
+                val saveResult = repository.addMedicinesBatch(extractedItems)
+                saveResult.onSuccess { savedCount ->
+                    _pdfImportState.value = PdfImportState.Imported(extractedItems)
+                    _messages.tryEmit("Added $savedCount medicine(s) from PDF.")
+                }.onFailure { error ->
+                    _pdfImportState.value = PdfImportState.Error(
+                        error.localizedMessage ?: "Extracted medicines, but couldn't save to database."
+                    )
+                }
+            }.onFailure { error ->
+                _pdfImportState.value = PdfImportState.Error(
+                    error.localizedMessage ?: "Couldn't read medicines from this PDF."
+                )
+            }
+        }
+    }
+
+    fun dismissPdfImportState() {
+        if (_pdfImportState.value !is PdfImportState.Importing) {
+            _pdfImportState.value = PdfImportState.Idle
+        }
+    }
+
     fun saveMedicine(
         existingId: String?,
         name: String,
         packUnit: String,
         price: Double,
         stockQty: Long,
+        hsnCode: String,
+        expiryDate: String,
+        mfg: String,
         onDone: () -> Unit
     ) {
         viewModelScope.launch {
             val result = if (existingId.isNullOrBlank()) {
-                repository.addMedicine(name, packUnit, price, stockQty)
+                repository.addMedicine(name, packUnit, price, stockQty, hsnCode, expiryDate, mfg)
                     .map { Unit }
             } else {
-                repository.updateMedicine(existingId, name, packUnit, price, stockQty)
+                repository.updateMedicine(existingId, name, packUnit, price, stockQty, hsnCode, expiryDate, mfg)
             }
             result.onSuccess {
                 _messages.tryEmit(if (existingId == null) "Medicine added." else "Medicine updated.")

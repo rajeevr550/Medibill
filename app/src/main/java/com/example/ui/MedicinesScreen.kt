@@ -1,11 +1,16 @@
 package com.example.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +33,9 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Medication
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -40,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -69,12 +77,18 @@ import com.example.data.UiState
 @Composable
 fun MedicinesScreen(
     medicinesState: UiState<List<Medicine>>,
+    pdfImportState: PdfImportState,
+    onImportPdf: (Uri) -> Unit,
+    onDismissPdfImport: () -> Unit,
     onSaveMedicine: (
         existingId: String?,
         name: String,
         packUnit: String,
         price: Double,
         stockQty: Long,
+        hsnCode: String,
+        expiryDate: String,
+        mfg: String,
         onDone: () -> Unit
     ) -> Unit,
     onDeleteMedicine: (medicineId: String) -> Unit
@@ -85,32 +99,79 @@ fun MedicinesScreen(
     var showEditorSheet by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Medicine?>(null) }
 
+    // Zero-permission SAF PDF picker
+    val pdfPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onImportPdf(uri)
+        }
+    }
+
+    val launchPdfPicker = {
+        pdfPickerLauncher.launch(arrayOf("application/pdf"))
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text(stringResource(R.string.search_medicines)) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_clear_search))
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                ),
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .testTag("medicines_search_input")
-            )
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text(stringResource(R.string.search_medicines)) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_clear_search))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("medicines_search_input")
+                )
+
+                Surface(
+                    onClick = launchPdfPicker,
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier
+                        .height(54.dp)
+                        .testTag("upload_pdf_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PictureAsPdf,
+                            contentDescription = "Upload PDF",
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "PDF",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
 
             when (medicinesState) {
                 is UiState.Loading -> {
@@ -135,7 +196,9 @@ fun MedicinesScreen(
                         allMeds.filter { med ->
                             val matchQuery = q.isEmpty() ||
                                 med.name.lowercase().contains(q) ||
-                                med.packUnit.lowercase().contains(q)
+                                med.packUnit.lowercase().contains(q) ||
+                                med.hsnCode.lowercase().contains(q) ||
+                                med.mfg.lowercase().contains(q)
                             val matchStock = !showLowStockOnly || med.stockQty <= 5L
                             matchQuery && matchStock
                         }
@@ -172,16 +235,33 @@ fun MedicinesScreen(
                     }
 
                     if (allMeds.isEmpty()) {
-                        EmptyStatePanel(
-                            icon = Icons.Rounded.Medication,
-                            title = "No medicines yet",
-                            subtitle = "Save your regular medicines and prices once to create bills in a single tap.",
-                            actionLabel = "Add first medicine",
-                            onAction = {
-                                editingMedicine = null
-                                showEditorSheet = true
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            EmptyStatePanel(
+                                icon = Icons.Rounded.Medication,
+                                title = "No medicines yet",
+                                subtitle = "Add medicines manually or upload an invoice PDF to auto-import name, HSN, EXP & MFG.",
+                                actionLabel = "Add first medicine",
+                                onAction = {
+                                    editingMedicine = null
+                                    showEditorSheet = true
+                                }
+                            )
+                            OutlinedButton(
+                                onClick = launchPdfPicker,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("empty_upload_pdf_button")
+                            ) {
+                                Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Upload Invoice PDF")
                             }
-                        )
+                        }
                     } else if (filtered.isEmpty()) {
                         EmptyStatePanel(
                             icon = Icons.Rounded.Search,
@@ -233,13 +313,21 @@ fun MedicinesScreen(
     if (showEditorSheet) {
         MedicineEditorSheet(
             existing = editingMedicine,
-            onSave = { name, packUnit, price, stockQty ->
+            onUploadPdfClick = {
+                showEditorSheet = false
+                editingMedicine = null
+                launchPdfPicker()
+            },
+            onSave = { name, packUnit, price, stockQty, hsnCode, expiryDate, mfg ->
                 onSaveMedicine(
                     editingMedicine?.id,
                     name,
                     packUnit,
                     price,
-                    stockQty
+                    stockQty,
+                    hsnCode,
+                    expiryDate,
+                    mfg
                 ) {
                     showEditorSheet = false
                     editingMedicine = null
@@ -251,6 +339,12 @@ fun MedicinesScreen(
             }
         )
     }
+
+    PdfImportFeedbackOverlays(
+        state = pdfImportState,
+        onRetryPickPdf = launchPdfPicker,
+        onDismiss = onDismissPdfImport
+    )
 
     pendingDelete?.let { med ->
         AlertDialog(
@@ -280,6 +374,7 @@ fun MedicinesScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MedicineCatalogCard(
     medicine: Medicine,
@@ -308,14 +403,15 @@ private fun MedicineCatalogCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(4.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = medicine.packUnit,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterVertically)
                     )
                     Surface(
                         color = when {
@@ -333,6 +429,42 @@ private fun MedicineCatalogCard(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
+                    if (medicine.expiryDate.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "Exp: ${medicine.expiryDate}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    if (medicine.hsnCode.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "HSN: ${medicine.hsnCode}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                if (medicine.mfg.isNotBlank()) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "Mfg: ${medicine.mfg}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -366,7 +498,16 @@ private fun MedicineCatalogCard(
 @Composable
 private fun MedicineEditorSheet(
     existing: Medicine?,
-    onSave: (name: String, packUnit: String, price: Double, stockQty: Long) -> Unit,
+    onUploadPdfClick: () -> Unit,
+    onSave: (
+        name: String,
+        packUnit: String,
+        price: Double,
+        stockQty: Long,
+        hsnCode: String,
+        expiryDate: String,
+        mfg: String
+    ) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -378,6 +519,9 @@ private fun MedicineEditorSheet(
     var stockText by remember(existing) {
         mutableStateOf(if (existing != null && existing.stockQty > 0L) existing.stockQty.toString() else "")
     }
+    var hsnCode by remember(existing) { mutableStateOf(existing?.hsnCode ?: "") }
+    var expiryDate by remember(existing) { mutableStateOf(existing?.expiryDate ?: "") }
+    var mfg by remember(existing) { mutableStateOf(existing?.mfg ?: "") }
     var error by remember { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(
@@ -399,6 +543,42 @@ private fun MedicineEditorSheet(
                 else stringResource(R.string.edit_medicine),
                 style = MaterialTheme.typography.headlineSmall
             )
+
+            if (existing == null) {
+                Surface(
+                    onClick = onUploadPdfClick,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("sheet_upload_pdf_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PictureAsPdf,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Upload PDF to Auto-Add",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Reads medicine, price, HSN, EXP & MFG automatically",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
 
             OutlinedTextField(
                 value = name,
@@ -438,6 +618,44 @@ private fun MedicineEditorSheet(
                         .testTag("medicine_stock_input")
                 )
             }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = hsnCode,
+                    onValueChange = { if (it.length <= 20) hsnCode = it },
+                    label = { Text("HSN Code") },
+                    placeholder = { Text("e.g. 30049099") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("medicine_hsn_input")
+                )
+                OutlinedTextField(
+                    value = expiryDate,
+                    onValueChange = { if (it.length <= 20) expiryDate = it },
+                    label = { Text("Expiry (EXP)") },
+                    placeholder = { Text("e.g. 08/2027") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("medicine_exp_input")
+                )
+            }
+
+            OutlinedTextField(
+                value = mfg,
+                onValueChange = { if (it.length <= 80) mfg = it },
+                label = { Text("Manufacturer / Mfg") },
+                placeholder = { Text("e.g. Cipla, Sun Pharma") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("medicine_mfg_input")
+            )
 
             Text(
                 text = "Pack / Unit",
@@ -480,7 +698,15 @@ private fun MedicineEditorSheet(
                     when {
                         name.isBlank() -> error = "Enter medicine name."
                         price == null || price < 0.0 -> error = "Enter a valid selling price."
-                        else -> onSave(name, packUnit, price, stock.coerceIn(0L, 1_000_000L))
+                        else -> onSave(
+                            name,
+                            packUnit,
+                            price,
+                            stock.coerceIn(0L, 1_000_000L),
+                            hsnCode,
+                            expiryDate,
+                            mfg
+                        )
                     }
                 },
                 shape = RoundedCornerShape(14.dp),

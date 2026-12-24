@@ -83,6 +83,9 @@ test("Owner can create, update, list, and delete medicines with Kotlin payload s
       packUnit: "Strip of 15",
       price: 34.5,
       stockQty: 120,
+      hsnCode: "30049099",
+      expiryDate: "09/2027",
+      mfg: "Micro Labs",
       createdAt: created,
       updatedAt: created,
     })
@@ -97,13 +100,35 @@ test("Owner can create, update, list, and delete medicines with Kotlin payload s
       .get()
   );
 
-  // Partial update preserves createdAt and userId
+  // Partial update preserves createdAt and userId, and allows updating optional fields
   await assertSucceeds(
     medRef.update({
       price: 36.0,
       stockQty: 118,
+      hsnCode: "30049011",
+      expiryDate: "10/2027",
+      mfg: "Micro Labs Ltd",
       updatedAt: new Date(Date.now() - 1000),
     })
+  );
+
+  // Reject oversized hsnCode (> 20 chars)
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("medicines")
+      .doc("med_bad_hsn")
+      .set({
+        userId: ALICE_UID,
+        name: "Bad HSN Med",
+        packUnit: "Strip",
+        price: 10,
+        stockQty: 5,
+        hsnCode: "123456789012345678901",
+        createdAt: created,
+        updatedAt: created,
+      })
   );
 
   // Reject ghost field on create
@@ -209,6 +234,7 @@ test("Owner can create valid bills, query by createdAt, update paymentMode, and 
           unitPrice: 34.5,
           quantity: 2,
           lineTotal: 69.0,
+          expiryDate: "09/2027",
         },
       ],
       itemCount: 2,

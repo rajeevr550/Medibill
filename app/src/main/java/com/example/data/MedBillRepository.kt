@@ -78,13 +78,19 @@ class MedBillRepository(private val db: FirebaseFirestore) {
         name: String,
         packUnit: String,
         price: Double,
-        stockQty: Long
+        stockQty: Long,
+        hsnCode: String = "",
+        expiryDate: String = "",
+        mfg: String = ""
     ): Result<String> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/medicines"
         return try {
             val uid = requireUserId()
             val cleanName = name.trim()
             val cleanPack = packUnit.trim().ifBlank { "Strip of 10" }
+            val cleanHsn = hsnCode.trim().take(20)
+            val cleanExp = expiryDate.trim().take(20)
+            val cleanMfg = mfg.trim().take(80)
             require(cleanName.isNotEmpty() && cleanName.length <= 80) { "Enter a medicine name (max 80 chars)." }
             require(cleanPack.length <= 30) { "Pack/unit max 30 chars." }
             require(price in 0.0..1_000_000.0) { "Enter a valid price." }
@@ -92,15 +98,18 @@ class MedBillRepository(private val db: FirebaseFirestore) {
 
             val docRef = medicinesCollection(uid).document()
             docPath = docRef.path
-            val payload = mapOf(
-                "userId" to uid,
-                "name" to cleanName,
-                "packUnit" to cleanPack,
-                "price" to roundMoney(price),
-                "stockQty" to stockQty,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
+            val payload = buildMap<String, Any> {
+                put("userId", uid)
+                put("name", cleanName)
+                put("packUnit", cleanPack)
+                put("price", roundMoney(price))
+                put("stockQty", stockQty)
+                if (cleanHsn.isNotEmpty()) put("hsnCode", cleanHsn)
+                if (cleanExp.isNotEmpty()) put("expiryDate", cleanExp)
+                if (cleanMfg.isNotEmpty()) put("mfg", cleanMfg)
+                put("createdAt", FieldValue.serverTimestamp())
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
             docRef.set(payload).await()
             Result.success(docRef.id)
         } catch (e: CancellationException) {
@@ -111,12 +120,62 @@ class MedBillRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun addMedicinesBatch(drafts: List<ExtractedMedicineDraft>): Result<Int> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/medicines"
+        return try {
+            val uid = requireUserId()
+            val validDrafts = drafts.filter { it.name.trim().isNotEmpty() }
+            require(validDrafts.isNotEmpty()) { "No valid medicines to save." }
+
+            val collection = medicinesCollection(uid)
+            docPath = collection.path
+
+            validDrafts.chunked(450).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { item ->
+                    val cleanName = item.name.trim().take(80)
+                    val cleanPack = item.packUnit.trim().ifBlank { "Strip of 10" }.take(30)
+                    val safePrice = roundMoney(item.price.coerceIn(0.0, 1_000_000.0))
+                    val safeStock = item.stockQty.coerceIn(0L, 1_000_000L)
+                    val cleanHsn = item.hsnCode.trim().take(20)
+                    val cleanExp = item.expiryDate.trim().take(20)
+                    val cleanMfg = item.mfg.trim().take(80)
+
+                    val docRef = collection.document()
+                    val payload = buildMap<String, Any> {
+                        put("userId", uid)
+                        put("name", cleanName)
+                        put("packUnit", cleanPack)
+                        put("price", safePrice)
+                        put("stockQty", safeStock)
+                        if (cleanHsn.isNotEmpty()) put("hsnCode", cleanHsn)
+                        if (cleanExp.isNotEmpty()) put("expiryDate", cleanExp)
+                        if (cleanMfg.isNotEmpty()) put("mfg", cleanMfg)
+                        put("createdAt", FieldValue.serverTimestamp())
+                        put("updatedAt", FieldValue.serverTimestamp())
+                    }
+                    batch.set(docRef, payload)
+                }
+                batch.commit().await()
+            }
+            Result.success(validDrafts.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun updateMedicine(
         medicineId: String,
         name: String,
         packUnit: String,
         price: Double,
-        stockQty: Long
+        stockQty: Long,
+        hsnCode: String = "",
+        expiryDate: String = "",
+        mfg: String = ""
     ): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/medicines/$medicineId"
         return try {
@@ -124,6 +183,9 @@ class MedBillRepository(private val db: FirebaseFirestore) {
             require(medicineId.isNotBlank()) { "Medicine ID is missing." }
             val cleanName = name.trim()
             val cleanPack = packUnit.trim().ifBlank { "Strip of 10" }
+            val cleanHsn = hsnCode.trim().take(20)
+            val cleanExp = expiryDate.trim().take(20)
+            val cleanMfg = mfg.trim().take(80)
             require(cleanName.isNotEmpty() && cleanName.length <= 80) { "Enter a medicine name (max 80 chars)." }
             require(cleanPack.length <= 30) { "Pack/unit max 30 chars." }
             require(price in 0.0..1_000_000.0) { "Enter a valid price." }
@@ -137,6 +199,9 @@ class MedBillRepository(private val db: FirebaseFirestore) {
                     "packUnit" to cleanPack,
                     "price" to roundMoney(price),
                     "stockQty" to stockQty,
+                    "hsnCode" to cleanHsn.ifEmpty { FieldValue.delete() },
+                    "expiryDate" to cleanExp.ifEmpty { FieldValue.delete() },
+                    "mfg" to cleanMfg.ifEmpty { FieldValue.delete() },
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -222,13 +287,15 @@ class MedBillRepository(private val db: FirebaseFirestore) {
             docPath = docRef.path
 
             val itemMaps = cartItems.map { item ->
-                mapOf(
-                    "medicineName" to item.medicineName.trim().take(80),
-                    "packUnit" to item.packUnit.trim().ifBlank { "Unit" }.take(30),
-                    "unitPrice" to roundMoney(item.unitPrice),
-                    "quantity" to item.quantity.toLong(),
-                    "lineTotal" to item.lineTotal
-                )
+                buildMap<String, Any> {
+                    put("medicineName", item.medicineName.trim().take(80))
+                    put("packUnit", item.packUnit.trim().ifBlank { "Unit" }.take(30))
+                    put("unitPrice", roundMoney(item.unitPrice))
+                    put("quantity", item.quantity.toLong())
+                    put("lineTotal", item.lineTotal)
+                    val cleanExp = item.expiryDate.trim().take(20)
+                    if (cleanExp.isNotEmpty()) put("expiryDate", cleanExp)
+                }
             }
 
             val payload = buildMap<String, Any> {
@@ -282,7 +349,8 @@ class MedBillRepository(private val db: FirebaseFirestore) {
                         packUnit = it.packUnit,
                         unitPrice = it.unitPrice,
                         quantity = it.quantity.toLong(),
-                        lineTotal = it.lineTotal
+                        lineTotal = it.lineTotal,
+                        expiryDate = it.expiryDate.trim().take(20)
                     )
                 },
                 itemCount = itemCount,

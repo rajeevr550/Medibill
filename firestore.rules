@@ -38,6 +38,9 @@ service cloud.firestore {
              data.packUnit is string && data.packUnit.size() >= 1 && data.packUnit.size() <= 30 &&
              (data.price is int || data.price is float) && data.price >= 0 && data.price <= 1000000 &&
              data.stockQty is int && data.stockQty >= 0 && data.stockQty <= 1000000 &&
+             (!('hsnCode' in data) || (data.hsnCode is string && data.hsnCode.size() <= 20)) &&
+             (!('expiryDate' in data) || (data.expiryDate is string && data.expiryDate.size() <= 20)) &&
+             (!('mfg' in data) || (data.mfg is string && data.mfg.size() <= 80)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -73,7 +76,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(medicineId) &&
                        incoming().keys().hasAll(['userId', 'name', 'packUnit', 'price', 'stockQty', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'name', 'packUnit', 'price', 'stockQty', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'packUnit', 'price', 'stockQty', 'hsnCode', 'expiryDate', 'mfg', 'createdAt', 'updatedAt']) &&
                        isValidMedicine(incoming(), userId);
 
       allow update: if isOwner(userId) &&
@@ -81,7 +84,7 @@ service cloud.firestore {
                        isValidMedicine(incoming(), userId) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'packUnit', 'price', 'stockQty', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'packUnit', 'price', 'stockQty', 'hsnCode', 'expiryDate', 'mfg', 'updatedAt']);
 
       allow delete: if isOwner(userId) && isValidId(medicineId);
     }

@@ -38,6 +38,9 @@ data class Medicine(
     val packUnit: String = "Strip of 10",
     val price: Double = 0.0,
     val stockQty: Long = 0L,
+    val hsnCode: String = "",
+    val expiryDate: String = "",
+    val mfg: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -49,7 +52,8 @@ data class BillLineItem(
     val packUnit: String = "Unit",
     val unitPrice: Double = 0.0,
     val quantity: Long = 1L,
-    val lineTotal: Double = 0.0
+    val lineTotal: Double = 0.0,
+    val expiryDate: String = ""
 )
 
 @Keep
@@ -95,7 +99,8 @@ data class CartItem(
     val packUnit: String,
     val unitPrice: Double,
     val quantity: Int,
-    val maxStock: Long? = null
+    val maxStock: Long? = null,
+    val expiryDate: String = ""
 ) {
     val lineTotal: Double get() = roundMoney(unitPrice * quantity)
 }
@@ -159,7 +164,8 @@ object BillFormatters {
         sb.appendLine("Payment: ${bill.paymentModeEnum.label}")
         sb.appendLine("------------------------")
         bill.items.forEachIndexed { idx, item ->
-            sb.appendLine("${idx + 1}. ${item.medicineName} (${item.packUnit})")
+            val expSuffix = if (item.expiryDate.isNotBlank()) " | Exp: ${item.expiryDate}" else ""
+            sb.appendLine("${idx + 1}. ${item.medicineName} (${item.packUnit}$expSuffix)")
             sb.appendLine("   ${item.quantity} x ${formatInr(item.unitPrice)} = ${formatInr(item.lineTotal)}")
         }
         sb.appendLine("------------------------")
