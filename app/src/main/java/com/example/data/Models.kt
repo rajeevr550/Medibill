@@ -84,6 +84,7 @@ data class ShopSettings(
     val shopName: String = "My Medical Store",
     val shopPhone: String = "",
     val shopAddress: String = "",
+    val licenseNumber: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -155,6 +156,7 @@ object BillFormatters {
         sb.appendLine("*$storeName*")
         if (shop.shopAddress.isNotBlank()) sb.appendLine(shop.shopAddress)
         if (shop.shopPhone.isNotBlank()) sb.appendLine("Ph: ${shop.shopPhone}")
+        if (shop.licenseNumber.isNotBlank()) sb.appendLine("D.L. No: ${shop.licenseNumber}")
         sb.appendLine("------------------------")
         sb.appendLine("Bill #: ${bill.billNumber}")
         sb.appendLine("Date: ${formatDateTime(bill.createdAt)}")

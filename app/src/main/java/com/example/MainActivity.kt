@@ -354,8 +354,8 @@ private fun MedBillHome(
         ShopSettingsDialog(
             currentSettings = shopSettings,
             userEmail = userEmail,
-            onSave = { name, phone, address ->
-                viewModel.saveShopSettings(name, phone, address) {
+            onSave = { name, phone, address, licenseNumber ->
+                viewModel.saveShopSettings(name, phone, address, licenseNumber) {
                     showShopSettings = false
                 }
             },

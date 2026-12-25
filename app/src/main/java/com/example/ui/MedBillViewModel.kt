@@ -367,9 +367,15 @@ class MedBillViewModel(
         }
     }
 
-    fun saveShopSettings(name: String, phone: String, address: String, onDone: () -> Unit) {
+    fun saveShopSettings(
+        name: String,
+        phone: String,
+        address: String,
+        licenseNumber: String,
+        onDone: () -> Unit
+    ) {
         viewModelScope.launch {
-            val result = repository.saveShopSettings(name, phone, address)
+            val result = repository.saveShopSettings(name, phone, address, licenseNumber)
             result.onSuccess {
                 _messages.tryEmit("Shop details saved.")
                 onDone()

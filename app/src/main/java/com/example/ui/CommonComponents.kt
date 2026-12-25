@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
@@ -208,6 +210,14 @@ fun ReceiptSummaryCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                if (shop.licenseNumber.isNotBlank()) {
+                    Text(
+                        text = "D.L. No: ${shop.licenseNumber}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
 
             Spacer(Modifier.height(12.dp))
@@ -336,13 +346,14 @@ private fun ReceiptAmountRow(
 fun ShopSettingsDialog(
     currentSettings: ShopSettings,
     userEmail: String?,
-    onSave: (name: String, phone: String, address: String) -> Unit,
+    onSave: (name: String, phone: String, address: String, licenseNumber: String) -> Unit,
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var shopName by remember(currentSettings) { mutableStateOf(currentSettings.shopName) }
     var shopPhone by remember(currentSettings) { mutableStateOf(currentSettings.shopPhone) }
     var shopAddress by remember(currentSettings) { mutableStateOf(currentSettings.shopAddress) }
+    var licenseNumber by remember(currentSettings) { mutableStateOf(currentSettings.licenseNumber) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -369,7 +380,10 @@ fun ShopSettingsDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 OutlinedTextField(
                     value = shopName,
                     onValueChange = { if (it.length <= 80) shopName = it },
@@ -377,6 +391,17 @@ fun ShopSettingsDialog(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = licenseNumber,
+                    onValueChange = { if (it.length <= 50) licenseNumber = it },
+                    label = { Text("Drug / Medical License No. (optional)") },
+                    placeholder = { Text("e.g. DL-MH-20B-12345") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shop_license_input")
                 )
                 OutlinedTextField(
                     value = shopPhone,
@@ -426,7 +451,7 @@ fun ShopSettingsDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onSave(shopName, shopPhone, shopAddress)
+                    onSave(shopName, shopPhone, shopAddress, licenseNumber)
                 },
                 modifier = Modifier
                     .height(48.dp)

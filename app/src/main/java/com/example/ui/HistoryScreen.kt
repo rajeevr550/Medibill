@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -259,6 +260,8 @@ fun HistoryScreen(
                     }
                 }
 
+                var billToPrint by remember { mutableStateOf<Bill?>(null) }
+
                 selectedBill?.let { bill ->
                     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
                     ModalBottomSheet(
@@ -315,13 +318,20 @@ fun HistoryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 OutlinedButton(
-                                    onClick = { selectedBillId = null },
+                                    onClick = { billToPrint = bill },
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(52.dp)
+                                        .testTag("history_print_bill_button")
                                 ) {
-                                    Text("Close")
+                                    Icon(
+                                        imageVector = Icons.Rounded.Print,
+                                        contentDescription = stringResource(R.string.cd_print),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(R.string.print_bill))
                                 }
                                 Button(
                                     onClick = { shareBillReceipt(context, bill, shopSettings) },
@@ -336,8 +346,26 @@ fun HistoryScreen(
                                     Text(stringResource(R.string.share_bill))
                                 }
                             }
+                            Spacer(Modifier.height(10.dp))
+                            OutlinedButton(
+                                onClick = { selectedBillId = null },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) {
+                                Text("Close")
+                            }
                         }
                     }
+                }
+
+                billToPrint?.let { bill ->
+                    ThermalPrintSheet(
+                        bill = bill,
+                        shopSettings = shopSettings,
+                        onDismiss = { billToPrint = null }
+                    )
                 }
             }
         }

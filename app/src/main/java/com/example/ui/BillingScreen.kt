@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.MedicalServices
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -925,6 +926,8 @@ private fun BillSavedBottomSheet(
     onNewBill: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showThermalPrint by remember(bill.id) { mutableStateOf(false) }
+
     ModalBottomSheet(
         onDismissRequest = onNewBill,
         sheetState = sheetState,
@@ -962,6 +965,22 @@ private fun BillSavedBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedButton(
+                    onClick = { showThermalPrint = true },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .testTag("print_saved_bill_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Print,
+                        contentDescription = stringResource(R.string.cd_print),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.print_bill))
+                }
+                OutlinedButton(
                     onClick = onShare,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
@@ -973,17 +992,26 @@ private fun BillSavedBottomSheet(
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.share_bill))
                 }
-                Button(
-                    onClick = onNewBill,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp)
-                        .testTag("new_bill_button")
-                ) {
-                    Text(stringResource(R.string.new_bill))
-                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = onNewBill,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .testTag("new_bill_button")
+            ) {
+                Text(stringResource(R.string.new_bill))
             }
         }
+    }
+
+    if (showThermalPrint) {
+        ThermalPrintSheet(
+            bill = bill,
+            shopSettings = shopSettings,
+            onDismiss = { showThermalPrint = false }
+        )
     }
 }

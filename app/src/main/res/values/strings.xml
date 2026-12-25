@@ -13,6 +13,7 @@
     <string name="edit_medicine">Edit medicine</string>
     <string name="save_bill">Save Bill</string>
     <string name="share_bill">Share Bill</string>
+    <string name="print_bill">Print</string>
     <string name="new_bill">New Bill</string>
     <string name="shop_settings">Shop Details</string>
     <string name="sign_out">Sign out</string>
@@ -27,4 +28,5 @@
     <string name="cd_close">Close</string>
     <string name="cd_settings">Shop settings</string>
     <string name="cd_clear_cart">Clear bill</string>
+    <string name="cd_print">Print receipt</string>
 </resources>

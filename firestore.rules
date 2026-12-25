@@ -65,6 +65,7 @@ service cloud.firestore {
              data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 80 &&
              (!('shopPhone' in data) || (data.shopPhone is string && data.shopPhone.size() <= 25)) &&
              (!('shopAddress' in data) || (data.shopAddress is string && data.shopAddress.size() <= 160)) &&
+             (!('licenseNumber' in data) || (data.licenseNumber is string && data.licenseNumber.size() <= 50)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -118,7 +119,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        docId == 'shop' &&
                        incoming().keys().hasAll(['userId', 'shopName', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'shopName', 'shopPhone', 'shopAddress', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'shopName', 'shopPhone', 'shopAddress', 'licenseNumber', 'createdAt', 'updatedAt']) &&
                        isValidShopSettings(incoming(), userId);
 
       allow update: if isOwner(userId) &&
@@ -126,7 +127,7 @@ service cloud.firestore {
                        isValidShopSettings(incoming(), userId) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'shopPhone', 'shopAddress', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'shopPhone', 'shopAddress', 'licenseNumber', 'updatedAt']);
 
       allow delete: if isOwner(userId) && docId == 'shop';
     }

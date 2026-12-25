@@ -319,6 +319,7 @@ test("Owner can save shop settings document only at docId shop", async () => {
       userId: ALICE_UID,
       shopName: "Sharma Medical Store",
       shopPhone: "9876543210",
+      licenseNumber: "DL-MH-20B-12345",
       createdAt: created,
       updatedAt: created,
     })
@@ -327,7 +328,16 @@ test("Owner can save shop settings document only at docId shop", async () => {
   await assertSucceeds(
     shopRef.update({
       shopAddress: "Main Market Road",
+      licenseNumber: "DL-MH-20B-99999",
       updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject oversized licenseNumber (> 50 chars)
+  await assertFails(
+    shopRef.update({
+      licenseNumber: "X".repeat(51),
+      updatedAt: new Date(Date.now() - 500),
     })
   );
 

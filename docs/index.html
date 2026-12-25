@@ -521,10 +521,41 @@
       #printArea, #printArea * { visibility: visible !important; }
       #printArea {
         position: fixed;
-        inset: 0;
+        top: 0;
+        left: 0;
+        right: 0;
         padding: 20px;
         background: #fff;
+        color: #000 !important;
         border: none;
+      }
+      body.print-58mm #printArea,
+      body.print-80mm #printArea {
+        right: auto;
+        padding: 2mm 1.5mm;
+        font-family: 'Courier New', Courier, monospace;
+        font-size: 11px;
+        line-height: 1.32;
+        color: #000 !important;
+        box-shadow: none !important;
+      }
+      body.print-58mm #printArea { width: 54mm; }
+      body.print-80mm #printArea { width: 74mm; font-size: 12px; }
+      body.print-58mm #printArea *,
+      body.print-80mm #printArea * {
+        color: #000 !important;
+        border-color: #000 !important;
+      }
+      body.print-58mm #printArea .divider,
+      body.print-80mm #printArea .divider {
+        background: transparent !important;
+        border-top: 1px dashed #000 !important;
+        height: 0 !important;
+        margin: 6px 0 !important;
+      }
+      body.print-58mm #printArea .grand-total,
+      body.print-80mm #printArea .grand-total {
+        font-size: 14px !important;
       }
     }
   </style>
@@ -755,12 +786,19 @@
       { id: "CARD", label: "Card" }
     ];
 
+    const PAPER_SIZES = [
+      { id: "58mm", label: "58mm Roll", cols: 32 },
+      { id: "80mm", label: "80mm Roll", cols: 48 },
+      { id: "standard", label: "Standard (A4)", cols: 48 }
+    ];
+    const SERIAL_BAUDS = [9600, 115200, 19200, 38400];
+
     const state = {
       user: null,
       activeTab: "bill",
       medicines: [],
       bills: [],
-      shop: { shopName: "My Medical Store", shopPhone: "", shopAddress: "" },
+      shop: { shopName: "My Medical Store", shopPhone: "", shopAddress: "", licenseNumber: "" },
       cart: [],
       customerName: "",
       discountPercent: 0,
@@ -770,6 +808,9 @@
       lowStockOnly: false,
       historySearch: "",
       historyFilter: "ALL",
+      printerPaper: localStorage.getItem("medbill_printer_paper") || "58mm",
+      printerBaud: Number(localStorage.getItem("medbill_printer_baud")) || 9600,
+      lastSerialPort: null,
       unsubs: []
     };
 
@@ -924,8 +965,8 @@
 
         onSnapshot(shopRef, (snap) => {
           state.shop = snap.exists()
-            ? { shopName: "My Medical Store", shopPhone: "", shopAddress: "", ...snap.data() }
-            : { shopName: "My Medical Store", shopPhone: "", shopAddress: "" };
+            ? { shopName: "My Medical Store", shopPhone: "", shopAddress: "", licenseNumber: "", ...snap.data() }
+            : { shopName: "My Medical Store", shopPhone: "", shopAddress: "", licenseNumber: "" };
           $("headerShopName").textContent = state.shop.shopName || "MedBill";
         })
       );
@@ -1548,6 +1589,7 @@
       lines.push(`*${state.shop.shopName || "My Medical Store"}*`);
       if (state.shop.shopAddress) lines.push(state.shop.shopAddress);
       if (state.shop.shopPhone) lines.push(`Ph: ${state.shop.shopPhone}`);
+      if (state.shop.licenseNumber) lines.push(`D.L. No: ${state.shop.licenseNumber}`);
       lines.push("------------------------");
       lines.push(`Bill #: ${bill.billNumber}`);
       lines.push(`Date: ${formatDateTime(bill.createdAt)}`);
@@ -1570,6 +1612,194 @@
       return lines.join("\n");
     }
 
+    // ---- Thermal Printing (CSS 58mm/80mm + Web Serial ESC/POS) ----
+    function setPrinterPaper(sizeId) {
+      state.printerPaper = PAPER_SIZES.some((p) => p.id === sizeId) ? sizeId : "58mm";
+      localStorage.setItem("medbill_printer_paper", state.printerPaper);
+      document.body.classList.remove("print-58mm", "print-80mm");
+      if (state.printerPaper === "58mm") document.body.classList.add("print-58mm");
+      else if (state.printerPaper === "80mm") document.body.classList.add("print-80mm");
+
+      let styleEl = document.getElementById("dynamicPrintPageStyle");
+      if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = "dynamicPrintPageStyle";
+        document.head.appendChild(styleEl);
+      }
+      if (state.printerPaper === "58mm") {
+        styleEl.textContent = "@media print { @page { size: 58mm auto; margin: 2mm; } }";
+      } else if (state.printerPaper === "80mm") {
+        styleEl.textContent = "@media print { @page { size: 80mm auto; margin: 3mm; } }";
+      } else {
+        styleEl.textContent = "";
+      }
+    }
+
+    function setPrinterBaud(baud) {
+      const n = Number(baud) || 9600;
+      state.printerBaud = SERIAL_BAUDS.includes(n) ? n : 9600;
+      localStorage.setItem("medbill_printer_baud", String(state.printerBaud));
+    }
+
+    setPrinterPaper(state.printerPaper);
+
+    function sanitizeEscPosText(str) {
+      return String(str || "")
+        .replace(/₹/g, "Rs.")
+        .replace(/•/g, "|")
+        .replace(/–|—/g, "-")
+        .replace(/×/g, "x")
+        .replace(/[^\x20-\x7E]/g, " ")
+        .trim();
+    }
+
+    function escTwoCol(left, right, width) {
+      const l = sanitizeEscPosText(left);
+      const r = sanitizeEscPosText(right);
+      if (l.length + r.length + 1 <= width) {
+        return l + " ".repeat(width - l.length - r.length) + r;
+      }
+      const maxLeft = Math.max(4, width - r.length - 1);
+      const trunc = l.length > maxLeft ? l.slice(0, Math.max(1, maxLeft - 1)) + "." : l;
+      const gap = Math.max(1, width - trunc.length - r.length);
+      return trunc + " ".repeat(gap) + r;
+    }
+
+    function escWrapLines(text, width) {
+      const clean = sanitizeEscPosText(text);
+      if (!clean) return [];
+      const words = clean.split(/\s+/);
+      const out = [];
+      let cur = "";
+      for (const w of words) {
+        if (!cur) cur = w;
+        else if (cur.length + 1 + w.length <= width) cur += " " + w;
+        else { out.push(cur); cur = w; }
+      }
+      if (cur) out.push(cur);
+      return out;
+    }
+
+    function buildEscPosBytes(bill, isTest = false) {
+      const paperCfg = PAPER_SIZES.find((p) => p.id === state.printerPaper) || PAPER_SIZES[0];
+      const cols = paperCfg.cols;
+      const bytes = [];
+      const enc = new TextEncoder();
+      const pushBytes = (...arr) => bytes.push(...arr);
+      const pushLine = (txt = "") => {
+        const clean = sanitizeEscPosText(txt);
+        bytes.push(...enc.encode(clean + "\n"));
+      };
+      const sep = () => pushLine("-".repeat(cols));
+      const fmtRs = (v) => `Rs.${formatPlain(roundMoney(v))}`;
+
+      // ESC @ Init
+      pushBytes(0x1B, 0x40);
+      // Center + Bold + Double Size
+      pushBytes(0x1B, 0x61, 0x01, 0x1B, 0x45, 0x01, 0x1D, 0x21, 0x11);
+      pushLine((state.shop.shopName || "MY MEDICAL STORE").toUpperCase());
+      pushBytes(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00);
+
+      if (state.shop.shopAddress) {
+        escWrapLines(state.shop.shopAddress, cols).forEach(pushLine);
+      }
+      if (state.shop.shopPhone) {
+        pushLine(`Ph: ${state.shop.shopPhone}`);
+      }
+      if (state.shop.licenseNumber) {
+        escWrapLines(`D.L. No: ${state.shop.licenseNumber}`, cols).forEach(pushLine);
+      }
+
+      // Left align
+      pushBytes(0x1B, 0x61, 0x00);
+      sep();
+
+      if (isTest) {
+        pushBytes(0x1B, 0x61, 0x01, 0x1B, 0x45, 0x01);
+        pushLine("*** THERMAL TEST PRINT ***");
+        pushBytes(0x1B, 0x45, 0x00, 0x1B, 0x61, 0x00);
+        pushLine(`Paper: ${paperCfg.label} (${cols} chars)`);
+        pushLine(`Baud: ${state.printerBaud}`);
+        pushLine("Status: Printer Ready!");
+        sep();
+        pushLine("Sample Item          1 x Rs.50");
+        pushLine("  Strip of 10 | Exp: 12/2027");
+        sep();
+        pushBytes(0x1B, 0x61, 0x01);
+        pushLine("MedBill Pharmacy Counter");
+      } else {
+        pushLine(escTwoCol(`Bill: ${bill.billNumber}`, formatDateTime(bill.createdAt), cols));
+        if (bill.customerName) pushLine(`Customer: ${bill.customerName}`);
+        pushLine(`Payment: ${bill.paymentMode || "CASH"}`);
+        sep();
+
+        (bill.items || []).forEach((it) => {
+          escWrapLines(it.medicineName, cols).forEach(pushLine);
+          const metaParts = [it.packUnit || "Unit"];
+          if (it.expiryDate) metaParts.push(`Exp:${it.expiryDate}`);
+          escWrapLines(`  ${metaParts.join(" | ")}`, cols).forEach(pushLine);
+          pushLine(escTwoCol(`  ${it.quantity} x ${fmtRs(it.unitPrice)}`, fmtRs(it.lineTotal), cols));
+        });
+
+        sep();
+        pushLine(escTwoCol("Subtotal", fmtRs(bill.subtotal), cols));
+        if ((bill.discountPercent || 0) > 0) {
+          pushLine(escTwoCol(`Discount (${formatPlain(bill.discountPercent)}%)`, `-${fmtRs(bill.discountAmount)}`, cols));
+        }
+        pushBytes(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x01);
+        pushLine(escTwoCol("TOTAL", fmtRs(bill.grandTotal), cols));
+        pushBytes(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00);
+        sep();
+        pushBytes(0x1B, 0x61, 0x01);
+        pushLine("Get well soon! Thank you.");
+      }
+
+      pushBytes(0x0A, 0x0A, 0x0A, 0x0A);
+      // Partial cut (GS V 66 3)
+      pushBytes(0x1D, 0x56, 0x42, 0x03);
+      return new Uint8Array(bytes);
+    }
+
+    async function printEscPosSerial(bytes, forcePickNew = false) {
+      if (!("serial" in navigator)) {
+        showToast("USB/Serial ESC/POS requires desktop Chrome or Edge. Use Thermal Roll Print instead.");
+        return;
+      }
+      let port = !forcePickNew ? state.lastSerialPort : null;
+      if (!port) {
+        try {
+          port = await navigator.serial.requestPort();
+        } catch (err) {
+          if (err?.name !== "NotFoundError") showToast(err?.message || "Printer selection cancelled.");
+          return;
+        }
+      }
+      try {
+        if (!port.writable) {
+          await port.open({ baudRate: state.printerBaud });
+        }
+        state.lastSerialPort = port;
+        const writer = port.writable.getWriter();
+        try {
+          const chunkSize = 512;
+          for (let i = 0; i < bytes.length; i += chunkSize) {
+            await writer.write(bytes.slice(i, i + chunkSize));
+            if (i + chunkSize < bytes.length) {
+              await new Promise((r) => setTimeout(r, 25));
+            }
+          }
+        } finally {
+          writer.releaseLock();
+        }
+        await port.close();
+        showToast("Sent to thermal printer!");
+      } catch (err) {
+        state.lastSerialPort = null;
+        try { await port.close(); } catch (_) {}
+        showToast(`Printer error: ${err?.message || "Check cable/Bluetooth serial & baud rate"}`);
+      }
+    }
+
     function openReceiptModal(bill) {
       openModal((modal) => {
         const receiptBox = el("div", { id: "printArea", className: "receipt" });
@@ -1577,7 +1807,8 @@
           el("div", { style: "text-align:center; margin-bottom:10px;" }, [
             el("strong", { style: "font-size:16px;", textContent: state.shop.shopName || "My Medical Store" }),
             state.shop.shopAddress ? el("div", { style: "font-size:12px; color:var(--muted);", textContent: state.shop.shopAddress }) : null,
-            state.shop.shopPhone ? el("div", { style: "font-size:12px; color:var(--muted);", textContent: `Ph: ${state.shop.shopPhone}` }) : null
+            state.shop.shopPhone ? el("div", { style: "font-size:12px; color:var(--muted);", textContent: `Ph: ${state.shop.shopPhone}` }) : null,
+            state.shop.licenseNumber ? el("div", { style: "font-size:12px; font-weight:600; color:var(--muted);", textContent: `D.L. No: ${state.shop.licenseNumber}` }) : null
           ]),
           el("div", { className: "divider" }),
           el("div", { style: "display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;" }, [
@@ -1613,26 +1844,52 @@
           ])
         );
 
+        const paperPills = el("div", { className: "pill-group" });
+        const renderPaperPills = () => {
+          paperPills.replaceChildren();
+          PAPER_SIZES.forEach((p) => {
+            paperPills.appendChild(el("button", {
+              className: `pill-btn ${state.printerPaper === p.id ? "active" : ""}`,
+              textContent: p.label,
+              onClick: () => {
+                setPrinterPaper(p.id);
+                renderPaperPills();
+              }
+            }));
+          });
+        };
+        renderPaperPills();
+
         modal.append(
           el("div", { className: "modal-head" }, [
             el("h3", { textContent: "Customer Receipt" }),
             el("button", { className: "btn btn-outline btn-sm", textContent: "Close", onClick: closeModal })
           ]),
           receiptBox,
-          el("div", { style: "display:flex; gap:10px; margin-top:16px; flex-wrap:wrap;" }, [
+          el("div", { style: "margin-top:14px;" }, [
+            el("span", { className: "field-label", textContent: "Thermal Paper Size" }),
+            paperPills
+          ]),
+          el("div", { style: "display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px;" }, [
             el("button", {
               className: "btn btn-tonal",
-              style: "flex:1;",
-              textContent: "Print",
-              onClick: () => window.print()
+              textContent: "Roll Print",
+              onClick: () => {
+                setPrinterPaper(state.printerPaper);
+                window.print();
+              }
+            }),
+            el("button", {
+              className: "btn btn-tonal",
+              textContent: "USB / Serial Print",
+              onClick: () => printEscPosSerial(buildEscPosBytes(bill, false))
             }),
             el("a", {
               className: "btn btn-primary",
-              style: "flex:1;",
               href: `https://wa.me/?text=${encodeURIComponent(buildWhatsAppReceiptText(bill))}`,
               target: "_blank",
               rel: "noopener",
-              textContent: "Share on WhatsApp"
+              textContent: "WhatsApp"
             }),
             el("button", {
               className: "btn btn-danger",
@@ -1653,12 +1910,40 @@
       });
     }
 
-    // ---- Shop Settings ----
+    // ---- Shop & Thermal Printer Settings ----
     $("shopSettingsBtn").addEventListener("click", () => {
       openModal((modal) => {
         const nameIn = el("input", { className: "input", type: "text", maxlength: "80", value: state.shop.shopName || "" });
+        const licIn = el("input", { className: "input", type: "text", maxlength: "50", placeholder: "e.g. DL-MH-20B-12345", value: state.shop.licenseNumber || "" });
         const phoneIn = el("input", { className: "input", type: "tel", maxlength: "25", value: state.shop.shopPhone || "" });
         const addrIn = el("input", { className: "input", type: "text", maxlength: "160", value: state.shop.shopAddress || "" });
+
+        const paperPills = el("div", { className: "pill-group" });
+        const renderPaperPills = () => {
+          paperPills.replaceChildren();
+          PAPER_SIZES.forEach((p) => {
+            paperPills.appendChild(el("button", {
+              className: `pill-btn ${state.printerPaper === p.id ? "active" : ""}`,
+              textContent: p.label,
+              onClick: () => { setPrinterPaper(p.id); renderPaperPills(); }
+            }));
+          });
+        };
+        renderPaperPills();
+
+        const baudPills = el("div", { className: "pill-group" });
+        const renderBaudPills = () => {
+          baudPills.replaceChildren();
+          SERIAL_BAUDS.forEach((b) => {
+            baudPills.appendChild(el("button", {
+              className: `pill-btn ${state.printerBaud === b ? "active" : ""}`,
+              textContent: String(b),
+              onClick: () => { setPrinterBaud(b); renderBaudPills(); }
+            }));
+          });
+        };
+        renderBaudPills();
+
         const saveBtn = el("button", {
           className: "btn btn-primary",
           textContent: "Save Shop Details",
@@ -1666,6 +1951,7 @@
             if (!state.user) return;
             const uid = state.user.uid;
             const shopName = (nameIn.value.trim() || "My Medical Store").slice(0, 80);
+            const licenseNumber = licIn.value.trim().slice(0, 50);
             const shopPhone = phoneIn.value.trim().slice(0, 25);
             const shopAddress = addrIn.value.trim().slice(0, 160);
             saveBtn.disabled = true;
@@ -1675,6 +1961,7 @@
               if (snap.exists()) {
                 await updateDoc(ref, {
                   shopName,
+                  licenseNumber: licenseNumber || deleteField(),
                   shopPhone: shopPhone || deleteField(),
                   shopAddress: shopAddress || deleteField(),
                   updatedAt: serverTimestamp()
@@ -1686,12 +1973,13 @@
                   createdAt: serverTimestamp(),
                   updatedAt: serverTimestamp()
                 };
+                if (licenseNumber) payload.licenseNumber = licenseNumber;
                 if (shopPhone) payload.shopPhone = shopPhone;
                 if (shopAddress) payload.shopAddress = shopAddress;
                 await setDoc(ref, payload);
               }
               closeModal();
-              showToast("Shop details saved.");
+              showToast("Shop & printer settings saved.");
             } catch (err) {
               showToast(err?.message || "Failed to save settings.");
               saveBtn.disabled = false;
@@ -1701,14 +1989,31 @@
 
         modal.append(
           el("div", { className: "modal-head" }, [
-            el("h3", { textContent: "Shop Details" }),
+            el("h3", { textContent: "Shop & Printer Settings" }),
             el("button", { className: "btn btn-outline btn-sm", textContent: "Close", onClick: closeModal })
           ]),
           el("div", { style: "display:grid; gap:12px;" }, [
             el("div", {}, [el("label", { className: "field-label", textContent: "Medical Store Name" }), nameIn]),
+            el("div", {}, [el("label", { className: "field-label", textContent: "Drug / Medical License No. (optional)" }), licIn]),
             el("div", {}, [el("label", { className: "field-label", textContent: "Phone (optional)" }), phoneIn]),
             el("div", {}, [el("label", { className: "field-label", textContent: "Address (optional)" }), addrIn]),
-            saveBtn
+            saveBtn,
+            el("div", { className: "divider" }),
+            el("h3", { textContent: "Thermal Printer Setup" }),
+            el("div", {}, [el("span", { className: "field-label", textContent: "Default Paper Width" }), paperPills]),
+            el("div", {}, [el("span", { className: "field-label", textContent: "USB / Bluetooth Serial Baud Rate" }), baudPills]),
+            el("div", { style: "display:flex; gap:10px; flex-wrap:wrap;" }, [
+              el("button", {
+                className: "btn btn-tonal",
+                style: "flex:1;",
+                textContent: "Test Print (USB/Serial)",
+                onClick: () => printEscPosSerial(buildEscPosBytes(null, true), true)
+              })
+            ]),
+            el("div", {
+              style: "font-size:12px; color:var(--muted); line-height:1.45;",
+              textContent: "Use 'Roll Print' in any browser for 58mm/80mm thermal driver printers, or 'USB / Serial Print' in desktop Chrome/Edge for direct ESC/POS printing."
+            })
           ])
         );
       });

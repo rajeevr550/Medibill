@@ -445,7 +445,8 @@ class MedBillRepository(private val db: FirebaseFirestore) {
     suspend fun saveShopSettings(
         shopName: String,
         shopPhone: String,
-        shopAddress: String
+        shopAddress: String,
+        licenseNumber: String = ""
     ): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/settings/shop"
         return try {
@@ -453,6 +454,7 @@ class MedBillRepository(private val db: FirebaseFirestore) {
             val cleanName = shopName.trim().ifBlank { "My Medical Store" }.take(80)
             val cleanPhone = shopPhone.trim().take(25)
             val cleanAddress = shopAddress.trim().take(160)
+            val cleanLicense = licenseNumber.trim().take(50)
             val docRef = shopDoc(uid)
             docPath = docRef.path
             val existingSnap = docRef.get().await()
@@ -461,6 +463,7 @@ class MedBillRepository(private val db: FirebaseFirestore) {
                     "shopName" to cleanName,
                     "shopPhone" to (cleanPhone.ifEmpty { FieldValue.delete() }),
                     "shopAddress" to (cleanAddress.ifEmpty { FieldValue.delete() }),
+                    "licenseNumber" to (cleanLicense.ifEmpty { FieldValue.delete() }),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 docRef.update(updates).await()
@@ -470,6 +473,7 @@ class MedBillRepository(private val db: FirebaseFirestore) {
                     put("shopName", cleanName)
                     if (cleanPhone.isNotEmpty()) put("shopPhone", cleanPhone)
                     if (cleanAddress.isNotEmpty()) put("shopAddress", cleanAddress)
+                    if (cleanLicense.isNotEmpty()) put("licenseNumber", cleanLicense)
                     put("createdAt", FieldValue.serverTimestamp())
                     put("updatedAt", FieldValue.serverTimestamp())
                 }
