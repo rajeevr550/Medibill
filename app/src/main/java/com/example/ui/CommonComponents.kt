@@ -1,7 +1,9 @@
 package com.example.ui
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +57,7 @@ import com.example.R
 import com.example.data.Bill
 import com.example.data.BillFormatters
 import com.example.data.ShopSettings
+import com.example.print.BillPdfGenerator
 
 fun shareBillReceipt(context: Context, bill: Bill, shop: ShopSettings) {
     val receiptText = BillFormatters.buildShareReceiptText(bill, shop)
@@ -64,6 +67,32 @@ fun shareBillReceipt(context: Context, bill: Bill, shop: ShopSettings) {
         putExtra(Intent.EXTRA_TEXT, receiptText)
     }
     context.startActivity(Intent.createChooser(intent, "Share bill via"))
+}
+
+suspend fun shareBillPdf(context: Context, bill: Bill, shop: ShopSettings) {
+    BillPdfGenerator.generateBillPdfUri(context, bill, shop)
+        .onSuccess { pdfUri ->
+            val storeName = shop.shopName.ifBlank { "My Medical Store" }
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, pdfUri)
+                putExtra(Intent.EXTRA_SUBJECT, "$storeName - Bill ${bill.billNumber}")
+                putExtra(
+                    Intent.EXTRA_TEXT,
+                    "$storeName - Invoice ${bill.billNumber} (${BillFormatters.formatInr(bill.grandTotal)})"
+                )
+                clipData = ClipData.newRawUri("Bill ${bill.billNumber}", pdfUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share PDF bill via"))
+        }
+        .onFailure { err ->
+            Toast.makeText(
+                context,
+                err.localizedMessage ?: "Couldn't generate PDF bill.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
 }
 
 @Composable

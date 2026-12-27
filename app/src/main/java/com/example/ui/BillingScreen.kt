@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.MedicalServices
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +80,7 @@ import com.example.data.Medicine
 import com.example.data.PaymentMode
 import com.example.data.ShopSettings
 import com.example.data.UiState
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -415,7 +419,8 @@ fun BillingScreen(
         BillSavedBottomSheet(
             bill = savedBill,
             shopSettings = shopSettings,
-            onShare = { shareBillReceipt(context, savedBill, shopSettings) },
+            onShareText = { shareBillReceipt(context, savedBill, shopSettings) },
+            onSharePdf = { shareBillPdf(context, savedBill, shopSettings) },
             onNewBill = onDismissSavedBill
         )
     }
@@ -922,11 +927,14 @@ private fun CheckoutBottomSheet(
 private fun BillSavedBottomSheet(
     bill: Bill,
     shopSettings: ShopSettings,
-    onShare: () -> Unit,
+    onShareText: () -> Unit,
+    onSharePdf: suspend () -> Unit,
     onNewBill: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
     var showThermalPrint by remember(bill.id) { mutableStateOf(false) }
+    var isSharingPdf by remember(bill.id) { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onNewBill,
@@ -980,8 +988,49 @@ private fun BillSavedBottomSheet(
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.print_bill))
                 }
+                FilledTonalButton(
+                    onClick = {
+                        if (!isSharingPdf) {
+                            scope.launch {
+                                isSharingPdf = true
+                                try {
+                                    onSharePdf()
+                                } finally {
+                                    isSharingPdf = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isSharingPdf,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .testTag("share_pdf_saved_bill_button")
+                ) {
+                    if (isSharingPdf) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.PictureAsPdf,
+                            contentDescription = stringResource(R.string.cd_share_pdf),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.share_pdf))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 OutlinedButton(
-                    onClick = onShare,
+                    onClick = onShareText,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -990,19 +1039,18 @@ private fun BillSavedBottomSheet(
                 ) {
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.share_bill))
+                    Text(stringResource(R.string.share_text))
                 }
-            }
-            Spacer(Modifier.height(10.dp))
-            Button(
-                onClick = onNewBill,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("new_bill_button")
-            ) {
-                Text(stringResource(R.string.new_bill))
+                Button(
+                    onClick = onNewBill,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .testTag("new_bill_button")
+                ) {
+                    Text(stringResource(R.string.new_bill))
+                }
             }
         }
     }

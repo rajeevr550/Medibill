@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
@@ -49,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +67,7 @@ import com.example.data.BillFormatters
 import com.example.data.PaymentMode
 import com.example.data.ShopSettings
 import com.example.data.UiState
+import kotlinx.coroutines.launch
 
 private enum class HistoryFilter(val label: String) {
     ALL("All"),
@@ -264,6 +267,9 @@ fun HistoryScreen(
 
                 selectedBill?.let { bill ->
                     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                    val scope = rememberCoroutineScope()
+                    var isSharingPdf by remember(bill.id) { mutableStateOf(false) }
+
                     ModalBottomSheet(
                         onDismissRequest = { selectedBillId = null },
                         sheetState = sheetState,
@@ -334,6 +340,48 @@ fun HistoryScreen(
                                     Text(stringResource(R.string.print_bill))
                                 }
                                 Button(
+                                    onClick = {
+                                        if (!isSharingPdf) {
+                                            scope.launch {
+                                                isSharingPdf = true
+                                                try {
+                                                    shareBillPdf(context, bill, shopSettings)
+                                                } finally {
+                                                    isSharingPdf = false
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = !isSharingPdf,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(52.dp)
+                                        .testTag("history_share_pdf_button")
+                                ) {
+                                    if (isSharingPdf) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PictureAsPdf,
+                                            contentDescription = stringResource(R.string.cd_share_pdf),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(R.string.share_pdf))
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                OutlinedButton(
                                     onClick = { shareBillReceipt(context, bill, shopSettings) },
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
@@ -343,18 +391,17 @@ fun HistoryScreen(
                                 ) {
                                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(stringResource(R.string.share_bill))
+                                    Text(stringResource(R.string.share_text))
                                 }
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            OutlinedButton(
-                                onClick = { selectedBillId = null },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                            ) {
-                                Text("Close")
+                                OutlinedButton(
+                                    onClick = { selectedBillId = null },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(52.dp)
+                                ) {
+                                    Text("Close")
+                                }
                             }
                         }
                     }

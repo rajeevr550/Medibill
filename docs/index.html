@@ -1800,6 +1800,265 @@
       }
     }
 
+    // ---- Zero-dependency PDF 1.4 Invoice Generator & Web Share ----
+    function pdfEscape(str) {
+      return sanitizeEscPosText(str)
+        .replace(/\\/g, "\\\\")
+        .replace(/\(/g, "\\(")
+        .replace(/\)/g, "\\)");
+    }
+
+    function pdfWrapText(str, maxChars) {
+      const clean = sanitizeEscPosText(str);
+      if (!clean) return [];
+      const words = clean.split(/\s+/);
+      const out = [];
+      let cur = "";
+      for (const w of words) {
+        if (!cur) cur = w.slice(0, maxChars);
+        else if (cur.length + 1 + w.length <= maxChars) cur += " " + w;
+        else { out.push(cur); cur = w.slice(0, maxChars); }
+      }
+      if (cur) out.push(cur);
+      return out;
+    }
+
+    function buildBillPdfBlob(bill) {
+      const PW = 595;
+      const PH = 842;
+      const M = 36;
+      const CW = PW - M * 2;
+      const pages = [];
+      let ops = [];
+      let yTop = 36;
+
+      const pdfY = (topY) => (PH - topY).toFixed(2);
+      const pushOp = (s) => ops.push(s);
+      const newPage = () => {
+        if (ops.length > 0) pages.push(ops.join("\n"));
+        ops = [];
+        yTop = 36;
+      };
+      const drawText = (x, topY, size, font, rgb, text) => {
+        const clean = pdfEscape(text);
+        if (!clean) return;
+        pushOp(`BT /${font} ${size} Tf ${rgb} rg 1 0 0 1 ${x.toFixed(2)} ${pdfY(topY)} Tm (${clean}) Tj ET`);
+      };
+      const drawRight = (rightX, topY, size, font, rgb, text) => {
+        const clean = sanitizeEscPosText(text);
+        const estW = clean.length * size * 0.52;
+        drawText(Math.max(M, rightX - estW), topY, size, font, rgb, clean);
+      };
+      const drawRect = (x, topY, w, h, rgb) => {
+        const bottomY = PH - (topY + h);
+        pushOp(`q ${rgb} rg ${x.toFixed(2)} ${bottomY.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f Q`);
+      };
+      const drawLine = (x1, topY, x2, width = 0.75, rgb = "0.82 0.88 0.87") => {
+        pushOp(`q ${width} w ${rgb} RG ${x1.toFixed(2)} ${pdfY(topY)} m ${x2.toFixed(2)} ${pdfY(topY)} l S Q`);
+      };
+
+      const BRAND = "0.047 0.408 0.357";
+      const TINT = "0.925 0.965 0.957";
+      const ALT = "0.973 0.980 0.976";
+      const INK = "0.078 0.125 0.114";
+      const MUTED = "0.361 0.427 0.412";
+      const WHITE = "1 1 1";
+      const fmtRs = (v) => `Rs. ${formatPlain(roundMoney(v))}`;
+
+      // Top accent strip
+      drawRect(0, 0, PW, 10, BRAND);
+      yTop = 38;
+
+      const storeName = state.shop.shopName || "My Medical Store";
+      drawText(M, yTop, 18, "F2", BRAND, storeName);
+      drawRect(PW - M - 118, yTop - 15, 118, 20, TINT);
+      drawText(PW - M - 108, yTop - 2, 9.5, "F2", BRAND, "PHARMACY INVOICE");
+      yTop += 18;
+
+      if (state.shop.shopAddress) {
+        pdfWrapText(state.shop.shopAddress, 85).forEach((ln) => {
+          drawText(M, yTop, 10, "F1", MUTED, ln);
+          yTop += 14;
+        });
+      }
+      const contactParts = [];
+      if (state.shop.shopPhone) contactParts.push(`Ph: ${state.shop.shopPhone}`);
+      if (state.shop.licenseNumber) contactParts.push(`D.L. No: ${state.shop.licenseNumber}`);
+      if (contactParts.length > 0) {
+        pdfWrapText(contactParts.join("   |   "), 85).forEach((ln) => {
+          drawText(M, yTop, 10, "F2", INK, ln);
+          yTop += 14;
+        });
+      }
+
+      yTop += 6;
+      drawRect(M, yTop, CW, 48, TINT);
+      const colMid = M + CW * 0.54;
+      drawText(M + 10, yTop + 18, 10.5, "F2", INK, `Bill No: ${bill.billNumber}`);
+      drawText(colMid, yTop + 18, 10, "F1", INK, `Date: ${formatDateTime(bill.createdAt)}`);
+      drawText(M + 10, yTop + 36, 10, "F1", INK, `Customer: ${bill.customerName || "Walk-in Customer"}`);
+      drawText(colMid, yTop + 36, 10, "F2", INK, `Payment: ${bill.paymentMode || "CASH"}`);
+      yTop += 64;
+
+      const colNoX = M + 8;
+      const colItemX = M + 30;
+      const colQtyR = PW - M - 165;
+      const colRateR = PW - M - 88;
+      const colAmtR = PW - M - 8;
+
+      const drawTableHeader = () => {
+        drawRect(M, yTop, CW, 24, BRAND);
+        drawText(colNoX, yTop + 16, 9.5, "F2", WHITE, "#");
+        drawText(colItemX, yTop + 16, 9.5, "F2", WHITE, "MEDICINE / PACK / EXP");
+        drawRight(colQtyR, yTop + 16, 9.5, "F2", WHITE, "QTY");
+        drawRight(colRateR, yTop + 16, 9.5, "F2", WHITE, "RATE");
+        drawRight(colAmtR, yTop + 16, 9.5, "F2", WHITE, "AMOUNT");
+        yTop += 30;
+      };
+      drawTableHeader();
+
+      (bill.items || []).forEach((it, idx) => {
+        const nameLines = pdfWrapText(it.medicineName || "Medicine", 42);
+        const meta = [it.packUnit || "Unit", it.expiryDate ? `Exp: ${it.expiryDate}` : ""].filter(Boolean).join(" | ");
+        const metaLines = pdfWrapText(meta, 46);
+        const rowH = nameLines.length * 14 + metaLines.length * 12 + 12;
+
+        if (yTop + rowH > PH - 120) {
+          newPage();
+          drawTableHeader();
+        }
+        if (idx % 2 === 1) {
+          drawRect(M, yTop - 4, CW, rowH, ALT);
+        }
+
+        let rY = yTop + 9;
+        drawText(colNoX, rY, 10, "F1", INK, String(idx + 1));
+        drawRight(colQtyR, rY, 10, "F1", INK, String(it.quantity || 1));
+        drawRight(colRateR, rY, 10, "F1", INK, fmtRs(it.unitPrice));
+        drawRight(colAmtR, rY, 10, "F2", INK, fmtRs(it.lineTotal));
+        nameLines.forEach((ln) => {
+          drawText(colItemX, rY, 10, "F2", INK, ln);
+          rY += 14;
+        });
+        metaLines.forEach((ln) => {
+          drawText(colItemX, rY, 9, "F1", MUTED, ln);
+          rY += 12;
+        });
+        yTop += rowH;
+        drawLine(M, yTop - 4, PW - M);
+      });
+
+      if (yTop + 110 > PH - M) newPage();
+
+      yTop += 16;
+      const sumLeft = PW - M - 230;
+      drawText(sumLeft, yTop, 10.5, "F1", INK, "Subtotal");
+      drawRight(colAmtR, yTop, 10.5, "F2", INK, fmtRs(bill.subtotal));
+      yTop += 18;
+
+      if ((bill.discountPercent || 0) > 0) {
+        drawText(sumLeft, yTop, 10.5, "F1", BRAND, `Discount (${formatPlain(bill.discountPercent)}%)`);
+        drawRight(colAmtR, yTop, 10.5, "F2", BRAND, `-${fmtRs(bill.discountAmount)}`);
+        yTop += 18;
+      }
+
+      yTop += 4;
+      drawRect(sumLeft - 10, yTop - 16, PW - M - (sumLeft - 10), 28, TINT);
+      drawText(sumLeft, yTop + 2, 11, "F2", INK, "TOTAL PAYABLE");
+      drawRight(colAmtR, yTop + 2, 13, "F2", BRAND, fmtRs(bill.grandTotal));
+
+      const footerY = Math.max(yTop + 40, PH - M);
+      drawLine(M, footerY - 16, PW - M);
+      drawText(M, footerY, 9.5, "F1", MUTED, `Get well soon! Thank you for visiting ${storeName}.`);
+      pages.push(ops.join("\n"));
+
+      // Assemble PDF 1.4 objects cleanly with exact UTF-8 byte offsets
+      const enc = new TextEncoder();
+      const parts = [];
+      let offset = 0;
+      const addPart = (s) => {
+        const bytes = typeof s === "string" ? enc.encode(s) : s;
+        parts.push(bytes);
+        offset += bytes.length;
+      };
+
+      const pageObjIds = [];
+      const contentObjIds = [];
+      let nextId = 5; // 1=Catalog, 2=Pages, 3=Helvetica, 4=Helvetica-Bold
+      pages.forEach(() => {
+        pageObjIds.push(nextId++);
+        contentObjIds.push(nextId++);
+      });
+
+      const offsets = new Array(nextId).fill(0);
+      addPart("%PDF-1.4\n");
+
+      const writeObj = (id, body) => {
+        offsets[id] = offset;
+        addPart(`${id} 0 obj\n${body}\nendobj\n`);
+      };
+
+      writeObj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+      writeObj(2, `<< /Type /Pages /Kids [${pageObjIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pages.length} >>`);
+      writeObj(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+      writeObj(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>");
+
+      pages.forEach((streamStr, idx) => {
+        const pId = pageObjIds[idx];
+        const cId = contentObjIds[idx];
+        const streamBytes = enc.encode(streamStr);
+        writeObj(
+          pId,
+          `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${cId} 0 R >>`
+        );
+        offsets[cId] = offset;
+        addPart(`${cId} 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n`);
+        addPart(streamBytes);
+        addPart("\nendstream\nendobj\n");
+      });
+
+      const xrefOffset = offset;
+      addPart(`xref\n0 ${nextId}\n0000000000 65535 f \n`);
+      for (let i = 1; i < nextId; i++) {
+        addPart(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+      }
+      addPart(`trailer\n<< /Size ${nextId} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`);
+      return new Blob(parts, { type: "application/pdf" });
+    }
+
+    async function shareBillPdf(bill) {
+      try {
+        const blob = buildBillPdfBlob(bill);
+        const safeNo = String(bill.billNumber || "Receipt").replace(/[^a-zA-Z0-9_-]/g, "_");
+        const filename = `MedBill_${safeNo}.pdf`;
+        const file = new File([blob], filename, { type: "application/pdf" });
+        const storeName = state.shop.shopName || "My Medical Store";
+
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            files: [file],
+            title: `${storeName} - Bill ${bill.billNumber}`,
+            text: `Invoice ${bill.billNumber} (${formatInr(bill.grandTotal)})`
+          });
+          return;
+        }
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        showToast("PDF bill downloaded! Ready to share.");
+      } catch (err) {
+        if (err?.name !== "AbortError") {
+          showToast(err?.message || "Could not export PDF bill.");
+        }
+      }
+    }
+
     function openReceiptModal(bill) {
       openModal((modal) => {
         const receiptBox = el("div", { id: "printArea", className: "receipt" });
@@ -1872,6 +2131,18 @@
           ]),
           el("div", { style: "display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px;" }, [
             el("button", {
+              className: "btn btn-primary",
+              textContent: "Share PDF",
+              onClick: () => shareBillPdf(bill)
+            }),
+            el("a", {
+              className: "btn btn-tonal",
+              href: `https://wa.me/?text=${encodeURIComponent(buildWhatsAppReceiptText(bill))}`,
+              target: "_blank",
+              rel: "noopener",
+              textContent: "WhatsApp Text"
+            }),
+            el("button", {
               className: "btn btn-tonal",
               textContent: "Roll Print",
               onClick: () => {
@@ -1884,16 +2155,10 @@
               textContent: "USB / Serial Print",
               onClick: () => printEscPosSerial(buildEscPosBytes(bill, false))
             }),
-            el("a", {
-              className: "btn btn-primary",
-              href: `https://wa.me/?text=${encodeURIComponent(buildWhatsAppReceiptText(bill))}`,
-              target: "_blank",
-              rel: "noopener",
-              textContent: "WhatsApp"
-            }),
             el("button", {
               className: "btn btn-danger",
-              textContent: "Delete",
+              style: "grid-column: 1 / -1;",
+              textContent: "Delete Bill",
               onClick: async () => {
                 if (!state.user || !confirm(`Delete bill ${bill.billNumber}?`)) return;
                 try {
