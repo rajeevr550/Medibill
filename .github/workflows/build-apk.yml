@@ -30,8 +30,11 @@ jobs:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            echo "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > debug.keystore
             echo "Using DEBUG_KEYSTORE_BASE64 secret so APK matches the installed app signature."
+          elif [ -f debug.keystore.base64 ]; then
+            tr -d '[:space:]' < debug.keystore.base64 | base64 --decode > debug.keystore
+            echo "Using repository debug.keystore.base64 so APK matches the installed app signature."
           elif [ ! -f debug.keystore ]; then
             echo "WARNING: DEBUG_KEYSTORE_BASE64 secret not set. Generating a new keystore (Google Sign-In requires registering this SHA-1/SHA-256 in Firebase Console)."
             keytool -genkeypair -v \
@@ -56,7 +59,7 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
             echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
           elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 --decode > app/google-services.json
             echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
           elif [ ! -f app/google-services.json ]; then
             echo "::error::Missing app/google-services.json! Add GitHub Secret GOOGLE_SERVICES_JSON with the contents of app/google-services.json from AI Studio so default_web_client_id is generated and Firebase works."
@@ -72,6 +75,11 @@ jobs:
             gradle :app:assembleDebug --no-daemon
           fi
           cp app/build/outputs/apk/debug/app-debug.apk MedBill-debug.apk
+          unzip -t MedBill-debug.apk > /dev/null
+          APKSIGNER=$(find "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}" -name apksigner 2>/dev/null | head -n1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs MedBill-debug.apk
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
